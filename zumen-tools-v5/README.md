@@ -1,0 +1,26 @@
+# 図面差分チェッカー 版5.0（図面・文書・表・スライド）
+
+旧版と新版のファイルを比べ、違う所に色を付けて示すツール。処理はすべてブラウザ内で行い、ファイルは送信しない。
+
+トップで種類を選ぶ：図面（PDF）／文章のPDF／スライドのPDF／Word（.docx）／Excel（.xlsx・.xlsm・.csv）／PowerPoint（.pptx）。
+図面は版4.4の比較をそのまま使う（`src/v44.html`）。
+
+## 作り方
+
+```
+npm i pdfjs-dist@3.11.174 pdf-lib@1.17.1 fflate@0.8.2
+node tools/build.mjs        # dist/図面差分チェッカー_v5.0.html（1ファイル・オフラインで動く）
+```
+
+## フォルダ
+
+| 場所 | 中身 |
+|---|---|
+| `src/v44.html` | 版4.4（図面の比較）。build.mjs が取り出して組み込む |
+| `src/boot.js` | 同梱の PDF.js・日本語 CMap・標準フォント・pdf-lib の読み込み（ネットワークを使わない） |
+| `src/js/00〜30` | 画面に依らない部分：差分の計算、Word・Excel・PowerPoint・PDF文字の読み取り、比較 |
+| `src/js/40〜50` | 画面：共通部品、文章（PDF・Word）、スライド（PDF・PowerPoint）、Excel、トップと切り替え |
+| `tools/` | build.mjs、見本ファイル（ダミー）を作る Python |
+| `test/` | Node での計算の確認、jsdom で6種類を動かす確認（run-ui.cjs） |
+
+SharePoint（SPFx）に載せるときは、`ZDC.env`（pdfjsLib・docOptions・loadPdfLib）を SPFx 側で用意すれば、同じ JS を使える。

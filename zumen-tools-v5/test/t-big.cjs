@@ -1,0 +1,10 @@
+const fs = require('fs'); const G = globalThis; G.fflate = require('fflate');
+for (const f of ['00-core', '10-diff', '21-docx', '22-xlsx', '23-pptx', '30-compare']) require('../src/js/' + f + '.js');
+const Z = G.ZDC; const S = (n) => new Uint8Array(fs.readFileSync(__dirname + '/../samples/' + n));
+console.time('docx parse'); const a = Z.parseDocx(S('big_old.docx')), b = Z.parseDocx(S('big_new.docx')); console.timeEnd('docx parse');
+console.time('docx cmp'); const r = Z.compareBlocks(a.blocks, b.blocks, { ws: true }); console.timeEnd('docx cmp');
+const c = (t) => r.items.filter((x) => x.t === t).length; console.log('docx items', r.items.length, 'chg', c('chg'), 'ins', c('ins'), 'del', c('del'), 'mov', c('mov'));
+console.time('xlsx parse'); const xa = Z.parseXlsx(S('big_old.xlsx'), 'a.xlsx'), xb = Z.parseXlsx(S('big_new.xlsx'), 'b.xlsx'); console.timeEnd('xlsx parse');
+console.time('xlsx cmp'); const xr = Z.compareBooks(xa, xb, { ws: true, alignCols: true }); console.timeEnd('xlsx cmp');
+const lab = {}; for (const it of xr.items) lab[it.label] = (lab[it.label] || 0) + 1; console.log(lab);
+console.log(xr.items.slice(0, 5).map((i) => i.label + ' ' + i.where + ' ' + i.summary).join('\n'));

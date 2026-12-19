@@ -1,0 +1,267 @@
+// 種類ごとの比較（画面に依らない部分）：文章（Word・PDF）、表（Excel・CSV）、スライド（PowerPoint）
+(function (G) {
+  'use strict';
+  const Z = G.ZDC = G.ZDC || {};
+  const LABEL = { chg: '書き換え', ins: '追加', del: '削除', mov: '移動' };
+  Z.LABEL = LABEL;
+
+  const tokNorm = (opt) => { const n = Z.normalizer(opt); return (t) => (/^[\s\u3000]+$/.test(t) ? (opt.ws ? '' : ' ') : n(t)); };
+
+  // ---------- 文章（段落の並び）----------
+  // blocks: { text, loc, page?, section? }
+  Z.compareBlocks = (A, B, opt) => {
+    opt = opt || {};
+    const norm = Z.normalizer(opt), tn = tokNorm(opt);
+    const a = A.map((x) => ({ key: norm(x.text) })), b = B.map((x) => ({ key: norm(x.text) }));
+    const rows = Z.diffBlocks(a, b, { moves: opt.moves !== false });
+    const items = [];
+    rows.forEach((r, k) => {
+      if (r.t === 'eq') return;
+      if (r.t === 'mov' && r.b >= 0 && r.moveFrom != null) { r.item = rows[r.pairRow].item; return; } // 移動は1件にまとめる
+      const o = r.a >= 0 ? A[r.a] : null, n = r.b >= 0 ? B[r.b] : (r.moveTo != null ? B[r.moveTo] : null);
+      if (r.t === 'chg') r.segs = Z.diffText(o.text, n.text, tn);
+      const img = r.t === 'chg' && /^(［画像[^］]*］)+$/.test(norm(o.text)) && /^(［画像[^］]*］)+$/.test(norm(n.text));
+      const it = {
+        no: items.length + 1, t: r.t, label: img ? '画像の差し替え' : LABEL[r.t], row: k, a: r.a, b: r.t === 'mov' ? r.moveTo : r.b,
+        old: o ? o.text : '', neu: n ? n.text : '',
+        where: whereOf(o, n, r.t),
+        section: (n && n.section) || (o && o.section) || '',
+        summary: img ? '画像が別のものに変わりました' : r.t === 'chg' ? Z.segsSummary(r.segs) : Z.clip((o || n).text.replace(/\s+/g, ' '), 60),
+        ok: false, memo: '',
+      };
+      r.item = it; items.push(it);
+    });
+    rows.forEach((r) => { if (r.t === 'mov' && !r.item && r.pairRow != null) r.item = rows[r.pairRow].item; });
+    return { rows, items, nA: A.length, nB: B.length };
+  };
+  function whereOf(o, n, t) {
+    const p = (x) => (x && x.page ? `p.${x.page}` : '');
+    if (o && n && (o.page || n.page)) return p(o) === p(n) ? p(o) : `旧${p(o)}→新${p(n)}`;
+    if (o && o.page) return `旧${p(o)}`; if (n && n.page) return `新${p(n)}`;
+    const l = (n || o).loc || '';
+    if (t === 'mov' && o && n && o.loc !== n.loc) return `${o.loc} → ${n.loc}`;
+    return l;
+  }
+
+  // ---------- 表（Excel・CSV）----------
+  const cellKey = (r, c) => r + ',' + c;
+  function colSig(sh, c) { const m = new Map(); for (let r = 0; r < sh.nRows; r++) { const x = sh.cells.get(cellKey(r, c)); if (x) m.set(x.v, (m.get(x.v) || 0) + 1); } return m; }
+  const jacc = (ma, mb) => { let i = 0, u = 0; const ks = new Set([...ma.keys(), ...mb.keys()]); for (const k of ks) { const x = ma.get(k) || 0, y = mb.get(k) || 0; i += Math.min(x, y); u += Math.max(x, y); } return u ? i / u : 1; };
+  // 見出しの行：先頭10行のうち、文字（数字でない）のセルが半分以上ある最初の行
+  function headerRow(sh, val) {
+    for (let r = 0; r < Math.min(10, sh.nRows); r++) {
+      let t = 0; for (let c = 0; c < sh.nCols; c++) { const v = val(sh.cells.get(cellKey(r, c))); if (v && isNaN(Number(v))) t++; }
+      if (t >= Math.max(2, sh.nCols * 0.5)) return r;
+    }
+    return -1;
+  }
+  // 列の対応：見出しが同じ列を目印にし、残りは中身（上から順の値の一致・値の顔ぶれ）の似ている列どうしを合わせる
+  function alignColumns(sa, sb, val) {
+    const ha = headerRow(sa, val), hb = headerRow(sb, val);
+    const N = 300;
+    const colVals = (sh, c, h) => { const o = []; for (let r = h + 1; r < Math.min(sh.nRows, h + 1 + N); r++) o.push(val(sh.cells.get(cellKey(r, c)))); return o; };
+    const va = Array.from({ length: sa.nCols }, (_, c) => colVals(sa, c, ha)), vb = Array.from({ length: sb.nCols }, (_, c) => colVals(sb, c, hb));
+    const ca = Array.from({ length: sa.nCols }, (_, c) => colSig(sa, c)), cb = Array.from({ length: sb.nCols }, (_, c) => colSig(sb, c));
+    const pos = (i, j) => { const x = va[i], y = vb[j], n = Math.min(x.length, y.length); if (!n) return 0; let e = 0; for (let k = 0; k < n; k++) if (x[k] === y[k]) e++; return e / n; };
+    const sim = (i, j) => 0.6 * pos(i, j) + 0.4 * jacc(ca[i], cb[j]);
+    const gapPairs = (i0, i1, j0, j1, out) => { for (const [x, y] of Z.alignBySim(i1 - i0, j1 - j0, (x, y) => sim(i0 + x, j0 + y), 0.25)) out.push([i0 + x, j0 + y]); };
+    const out = [];
+    if (ha >= 0 && hb >= 0) {
+      const key = (sh, h, c) => { const v = val(sh.cells.get(cellKey(h, c))); return v ? 'h:' + v : '#' + Math.random(); };
+      const ops = Z.diffKeys(Array.from({ length: sa.nCols }, (_, c) => key(sa, ha, c)), Array.from({ length: sb.nCols }, (_, c) => key(sb, hb, c)));
+      let pi = 0, pj = 0;
+      for (const [o, i, j] of ops.concat([['e', sa.nCols, sb.nCols]])) {
+        if (o !== 'e') continue;
+        gapPairs(pi, i, pj, j, out);
+        if (i < sa.nCols) out.push([i, j]);
+        pi = i + 1; pj = j + 1;
+      }
+    } else gapPairs(0, sa.nCols, 0, sb.nCols, out);
+    return out.sort((p, q) => p[0] - q[0]);
+  }
+  Z.compareSheet = (sa, sb, opt) => {
+    opt = opt || {};
+    const norm = Z.normalizer({ ws: opt.ws, width: opt.width, caseI: opt.caseI });
+    const val = (x) => (x ? norm(x.v) : '');
+    // 1) 列の対応（列の数が違うときだけ、中身の似ている列どうしを合わせる）
+    let colPairs;
+    if (sa.nCols === sb.nCols || !opt.alignCols) colPairs = Array.from({ length: Math.min(sa.nCols, sb.nCols) }, (_, i) => [i, i]);
+    else colPairs = alignColumns(sa, sb, val);
+    // 列の並び（両方にある列と、片方だけの列）
+    const cols = []; let pi = 0, pj = 0;
+    for (const [i, j] of colPairs.concat([[sa.nCols, sb.nCols]])) {
+      while (pi < i) cols.push({ o: pi++, n: -1 }); while (pj < j) cols.push({ o: -1, n: pj++ });
+      if (i < sa.nCols && j < sb.nCols) cols.push({ o: i, n: j });
+      pi = i + 1; pj = j + 1;
+    }
+    const shared = cols.filter((c) => c.o >= 0 && c.n >= 0);
+    // 2) 行の対応（両方にある列の値で、行の挿入・削除を合わせる）
+    const rowKey = (sh, r, side) => shared.map((c) => val(sh.cells.get(cellKey(r, side === 'o' ? c.o : c.n)))).join('\u0001');
+    const ka = Array.from({ length: sa.nRows }, (_, r) => ({ key: rowKey(sa, r, 'o') }));
+    const kb = Array.from({ length: sb.nRows }, (_, r) => ({ key: rowKey(sb, r, 'n') }));
+    let rows;
+    if (opt.alignRows === false) rows = Array.from({ length: Math.max(sa.nRows, sb.nRows) }, (_, r) => ({ t: 'pair', a: r < sa.nRows ? r : -1, b: r < sb.nRows ? r : -1 })).map((x) => (x.a < 0 ? { t: 'ins', a: -1, b: x.b } : x.b < 0 ? { t: 'del', a: x.a, b: -1 } : x));
+    else rows = Z.diffBlocks(ka, kb, { pairThr: 0.3, moves: true, moveMin: 3 });
+    // 空の行どうし（キーが空）は「同じ」
+    // 3) セルの比較
+    const items = []; const cellMark = new Map(); // `${行の並びの番号},${列の並びの番号}` → 印
+    const A1 = (r, c) => Z.colName(c) + (r + 1);
+    const at = (ra, ca, rb, cb) => {
+      const x = ra >= 0 && ca >= 0 ? A1(ra, ca) : '', y = rb >= 0 && cb >= 0 ? A1(rb, cb) : '';
+      return x && y ? (x === y ? x : `${x}→${y}`) : x ? `旧${x}` : `新${y}`;
+    };
+    const rowText = (sh, r) => { const out = []; for (let c = 0; c < sh.nCols; c++) { const x = sh.cells.get(cellKey(r, c)); if (x && x.v !== '') out.push(x.v); } return Z.clip(out.join(' ｜ '), 80); };
+    const push = (it) => { it.no = items.length + 1; it.ok = false; it.memo = ''; it.sheet = sb.name || sa.name; items.push(it); return it; };
+    rows.forEach((r, ri) => {
+      if (r.t === 'ins') { const it = push({ t: 'ins', label: '行の追加', where: `新 ${r.b + 1}行目`, old: '', neu: rowText(sb, r.b), ri, ci: -1 }); r.item = it; return; }
+      if (r.t === 'del') { const it = push({ t: 'del', label: '行の削除', where: `旧 ${r.a + 1}行目`, old: rowText(sa, r.a), neu: '', ri, ci: -1 }); r.item = it; return; }
+      if (r.t === 'mov') {
+        if (r.a >= 0) { const it = push({ t: 'mov', label: '行の移動', where: `旧 ${r.a + 1}行目 → 新 ${r.moveTo + 1}行目`, old: rowText(sa, r.a), neu: rowText(sb, r.moveTo), ri, ci: -1 }); r.item = it; }
+        return;
+      }
+      // eq・chg：同じ行どうしをセルごとに
+      cols.forEach((c, ci) => {
+        const x = c.o >= 0 ? sa.cells.get(cellKey(r.a, c.o)) : null, y = c.n >= 0 ? sb.cells.get(cellKey(r.b, c.n)) : null;
+        if (c.o < 0 || c.n < 0) return; // 片方だけの列は列としてまとめて出す
+        const vx = val(x), vy = val(y), fx = x ? x.f : '', fy = y ? y.f : '';
+        // 数式は「自分のセルから見た相対位置」で比べる（行の挿入でずれただけなら同じ）
+        const fDiff = opt.formulas !== false && Z.relFormula(norm(fx), r.a, c.o) !== Z.relFormula(norm(fy), r.b, c.n);
+        if (vx === vy && !fDiff) return;
+        let label = '値の変更';
+        if (fDiff && vx === vy) label = '数式の変更';
+        else if (fDiff) label = '数式と値の変更';
+        else if (fx && fy) label = '計算結果の変化';
+        const ex = !x || (x.v === '' && !x.f), ey = !y || (y.v === '' && !y.f);
+        if (ex) label = '入力（空欄→値）'; else if (ey) label = '消去（値→空欄）';
+        const sum = /数式/.test(label) ? `${fx || '（数式なし）'} → ${fy || '（数式なし）'}` : `${x && x.v !== '' ? x.v : '（空欄）'} → ${y && y.v !== '' ? y.v : '（空欄）'}`;
+        const it = push({ t: 'chg', label, where: at(r.a, c.o, r.b, c.n), old: x ? x.v : '', neu: y ? y.v : '', fOld: fx, fNew: fy, summary: Z.clip(sum, 120), ri, ci });
+        cellMark.set(ri + ',' + ci, it);
+      });
+    });
+    cols.forEach((c, ci) => {
+      if (c.o >= 0 && c.n >= 0) return;
+      const sh = c.o >= 0 ? sa : sb, k = c.o >= 0 ? c.o : c.n;
+      const hdr = sh.cells.get(cellKey(0, k));
+      push({ t: c.o >= 0 ? 'del' : 'ins', label: c.o >= 0 ? '列の削除' : '列の追加', where: `${c.o >= 0 ? '旧' : '新'} ${Z.colName(k)}列`, old: c.o >= 0 ? (hdr ? hdr.v : '') : '', neu: c.n >= 0 ? (hdr ? hdr.v : '') : '', ri: -1, ci });
+    });
+    items.sort((p, q) => (p.ri < 0 ? 1e9 : p.ri) - (q.ri < 0 ? 1e9 : q.ri) || p.ci - q.ci); items.forEach((it, i) => (it.no = i + 1));
+    return { cols, rows, items, cellMark };
+  };
+  Z.compareBooks = (A, B, opt) => {
+    // シートは名前で合わせる。名前が変わったものは中身の似ている順に
+    const used = new Set(), pairs = [];
+    for (const sa of A.sheets) { const sb = B.sheets.find((s) => s.name === sa.name && !used.has(s)); if (sb) used.add(sb); pairs.push({ a: sa, b: sb || null }); }
+    const restB = B.sheets.filter((s) => !used.has(s));
+    for (const p of pairs) if (!p.b && restB.length) {
+      let best = -1, bs = 0.5;
+      restB.forEach((s, k) => { if (Math.abs(s.nRows - p.a.nRows) > Math.max(5, p.a.nRows * 0.5)) return; const sm = Z.similarity(sheetText(p.a), sheetText(s)); if (sm > bs) { bs = sm; best = k; } });
+      if (best >= 0) { p.b = restB.splice(best, 1)[0]; p.renamed = true; }
+    }
+    for (const s of restB) pairs.push({ a: null, b: s });
+    // 新しいブックの順番に並べる（消えたシートは元の位置の近くに）
+    const order = (p) => (p.b ? B.sheets.indexOf(p.b) : A.sheets.indexOf(p.a) - 0.5);
+    pairs.sort((x, y) => order(x) - order(y));
+    const sheets = pairs.map((p) => {
+      if (p.a && p.b) { const r = Z.compareSheet(p.a, p.b, opt); return { name: p.b.name, oldName: p.a.name, renamed: !!p.renamed, a: p.a, b: p.b, ...r, status: r.items.length ? 'changed' : (p.renamed ? 'renamed' : 'same') }; }
+      const s = p.a || p.b;
+      const it = { no: 1, t: p.a ? 'del' : 'ins', label: p.a ? 'シートの削除' : 'シートの追加', where: `シート「${s.name}」`, old: p.a ? sheetText(s, 80) : '', neu: p.b ? sheetText(s, 80) : '', ri: -1, ci: -1, ok: false, memo: '', sheet: s.name };
+      return { name: s.name, a: p.a, b: p.b, status: p.a ? 'removed' : 'added', items: [it], cols: [], rows: [] };
+    });
+    let no = 0; for (const s of sheets) for (const it of s.items) { it.gno = ++no; it.sheet = s.name; }
+    return { sheets, items: sheets.flatMap((s) => s.items) };
+  };
+  function sheetText(sh, max) { const v = []; for (const x of sh.cells.values()) { v.push(x.v); if (v.length > 400) break; } const s = v.join(' '); return max ? Z.clip(s, max) : s; }
+
+  // ---------- スライド（PowerPoint）----------
+  const slideKey = (s, norm) => norm(s.title + '\n' + s.title + '\n' + s.text);
+  // スライドの組み合わせ：順番どおりに似たものを合わせ、残りから並べ替えを見つける
+  Z.matchSlides = (nA, nB, sim, thr) => {
+    const pairs = Z.alignBySim(nA, nB, sim, thr == null ? 0.3 : thr);
+    const usedA = new Set(pairs.map((p) => p[0])), usedB = new Set(pairs.map((p) => p[1]));
+    const moved = [];
+    for (let i = 0; i < nA; i++) {
+      if (usedA.has(i)) continue;
+      let best = -1, bs = 0.6;
+      for (let j = 0; j < nB; j++) { if (usedB.has(j)) continue; const s = sim(i, j); if (s > bs) { bs = s; best = j; } }
+      if (best >= 0) { moved.push([i, best]); usedA.add(i); usedB.add(best); }
+    }
+    // 並び：新しい方の順番で。消えたスライドは前のスライドの後ろへ
+    const list = [];
+    for (const [i, j] of pairs) list.push({ a: i, b: j, moved: false });
+    for (const [i, j] of moved) list.push({ a: i, b: j, moved: true });
+    for (let i = 0; i < nA; i++) if (!usedA.has(i)) list.push({ a: i, b: -1 });
+    for (let j = 0; j < nB; j++) if (!usedB.has(j)) list.push({ a: -1, b: j });
+    const posOfA = new Map(list.filter((x) => x.b >= 0 && x.a >= 0).map((x) => [x.a, x.b]));
+    const ord = (x) => { if (x.b >= 0) return x.b; let k = x.a - 1; while (k >= 0 && !posOfA.has(k)) k--; return (k >= 0 ? posOfA.get(k) : -1) + 0.5 + x.a / 1e4; };
+    return list.sort((p, q) => ord(p) - ord(q));
+  };
+  Z.comparePptx = (A, B, opt) => {
+    opt = opt || {};
+    const norm = Z.normalizer(opt), tn = tokNorm(opt);
+    const ka = A.slides.map((s) => slideKey(s, norm)), kb = B.slides.map((s) => slideKey(s, norm));
+    const ga = ka.map(Z.bigrams), gb = kb.map(Z.bigrams);
+    const pairs = Z.matchSlides(A.slides.length, B.slides.length, (i, j) => (ka[i] === kb[j] ? 1 : Z.simGrams(ga[i], gb[j], ka[i].length, kb[j].length)), 0.3);
+    const items = [];
+    const slides = pairs.map((p, pi) => {
+      const sa = p.a >= 0 ? A.slides[p.a] : null, sb = p.b >= 0 ? B.slides[p.b] : null;
+      const its = [];
+      const add = (it) => { it.ok = false; it.memo = ''; it.pi = pi; its.push(it); };
+      const sname = (s) => `スライド${s.no}`;
+      if (!sa) add({ t: 'ins', label: 'スライドの追加', where: `新 ${sname(sb)}`, old: '', neu: Z.clip(sb.title || sb.text, 80) });
+      else if (!sb) add({ t: 'del', label: 'スライドの削除', where: `旧 ${sname(sa)}`, old: Z.clip(sa.title || sa.text, 80), neu: '' });
+      else {
+        if (p.moved) add({ t: 'mov', label: '順番の入れ替え', where: `旧 ${sname(sa)} → 新 ${sname(sb)}`, old: sa.title, neu: sb.title });
+        if (sa.hidden !== sb.hidden) add({ t: 'chg', label: sb.hidden ? '非表示に変更' : '表示に変更', where: sname(sb), old: '', neu: '' });
+        for (const it of compareShapes(sa, sb, norm, tn, A, B)) add(it);
+        const nd = Z.compareBlocks(sa.notes.map((t) => ({ text: t })), sb.notes.map((t) => ({ text: t })), opt);
+        for (const it of nd.items) add({ t: it.t, label: `ノートの${it.label}`, where: `${sname(sb)}・ノート`, old: it.old, neu: it.neu, summary: it.summary });
+      }
+      const where = sa && sb ? (sa.no === sb.no ? `${sa.no}` : `旧${sa.no}→新${sb.no}`) : sa ? `旧${sa.no}` : `新${sb.no}`;
+      for (const it of its) { it.no = items.length + 1; items.push(it); }
+      return { a: sa, b: sb, moved: !!p.moved, label: where, items: its, status: !sa ? 'added' : !sb ? 'removed' : its.length ? 'changed' : 'same' };
+    });
+    return { slides, items, W: B.W, H: B.H, WA: A.W, HA: A.H };
+  };
+  function compareShapes(sa, sb, norm, tn) {
+    const out = [];
+    const A = sa.shapes, B = sb.shapes;
+    const txt = (s) => norm(s.text.join('\n'));
+    const usedA = new Set(), usedB = new Set(), pairs = [];
+    const tryPair = (f) => { A.forEach((x, i) => { if (usedA.has(i)) return; const j = B.findIndex((y, k) => !usedB.has(k) && f(x, y)); if (j >= 0) { usedA.add(i); usedB.add(j); pairs.push([i, j]); } }); };
+    tryPair((x, y) => x.name === y.name && x.id === y.id && x.kind === y.kind);
+    tryPair((x, y) => x.ph && x.ph === y.ph && x.kind === y.kind);
+    tryPair((x, y) => x.kind === y.kind && txt(x) && txt(x) === txt(y));
+    tryPair((x, y) => x.kind === y.kind && txt(x) && Z.similarity(txt(x), txt(y)) > 0.5);
+    tryPair((x, y) => x.kind === y.kind && x.img && y.img && x.img.hash === y.img.hash);
+    tryPair((x, y) => x.name === y.name && x.kind === y.kind);
+    const PH = { title: 'タイトル', ctrTitle: 'タイトル', subTitle: 'サブタイトル', body: '本文の枠', obj: '本文の枠', tbl: '表の枠', chart: 'グラフの枠', pic: '画像の枠', dt: '日付', ftr: 'フッター', sldNum: 'スライド番号' };
+    const nm = (s) => (s.ph ? PH[s.ph] || '枠' : KIND[s.kind] || '図形') + (s.name && !s.ph ? `「${s.name}」` : '');
+    const where = (s) => `スライド${sb.no}・${nm(s)}`;
+    for (const [i, j] of pairs) {
+      const x = A[i], y = B[j];
+      if (x.text.length || y.text.length) {
+        const r = Z.compareBlocks(x.text.map((t) => ({ text: t })), y.text.map((t) => ({ text: t })), { ws: true, width: false });
+        for (const it of r.items) out.push({ t: it.t, label: `文字の${it.label}`, where: where(y), old: it.old, neu: it.neu, summary: it.summary, shA: i, shB: j, segs: it.t === 'chg' ? Z.diffText(it.old, it.neu, tn) : null });
+      }
+      if (x.img && y.img && x.img.hash !== y.img.hash) out.push({ t: 'chg', label: '画像の差し替え', where: where(y), old: '', neu: '', summary: '画像が別のものに変わりました', geo: true, shA: i, shB: j });
+      if (x.box && y.box) {
+        const d = ['x', 'y', 'w', 'h'].map((k) => Z.emuToCm(y.box[k] - x.box[k]));
+        const moved = Math.abs(d[0]) >= 0.1 || Math.abs(d[1]) >= 0.1, sized = Math.abs(d[2]) >= 0.1 || Math.abs(d[3]) >= 0.1;
+        if (moved || sized) {
+          const parts = [];
+          if (moved) parts.push(`位置 ${fmtD(d[0], '右', '左')}${d[0] && d[1] ? '、' : ''}${fmtD(d[1], '下', '上')}`);
+          if (sized) parts.push(`大きさ 幅${sg(d[2])}cm・高さ${sg(d[3])}cm`);
+          out.push({ t: 'chg', label: moved && sized ? '位置と大きさ' : moved ? '位置の変更' : '大きさの変更', where: where(y), old: '', neu: '', summary: parts.join('／'), shA: i, shB: j, geo: true });
+        }
+      }
+    }
+    A.forEach((x, i) => { if (!usedA.has(i)) out.push({ t: 'del', label: `${KIND[x.kind] || '図形'}の削除`, where: `スライド${sb.no}`, old: Z.clip(x.text.join(' ') || x.name, 80), neu: '', shA: i }); });
+    B.forEach((y, j) => { if (!usedB.has(j)) out.push({ t: 'ins', label: `${KIND[y.kind] || '図形'}の追加`, where: `スライド${sb.no}`, old: '', neu: Z.clip(y.text.join(' ') || y.name, 80), shB: j }); });
+    return out;
+  }
+  const KIND = { sp: '図形', pic: '画像', table: '表', chart: 'グラフ', line: '線', object: '埋め込み' };
+  const sg = (v) => (v > 0 ? '+' : '') + v;
+  const fmtD = (v, p, m) => (!v ? '' : `${v > 0 ? p : m}へ${Math.abs(v)}cm`);
+
+  if (typeof module === 'object' && module.exports) module.exports = Z;
+})(typeof window !== 'undefined' ? window : globalThis);

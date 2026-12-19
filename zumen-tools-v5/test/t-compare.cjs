@@ -1,0 +1,11 @@
+const fs = require('fs'); const G = globalThis; G.fflate = require('fflate');
+for (const f of ['00-core', '10-diff', '21-docx', '22-xlsx', '23-pptx', '30-compare']) require('../src/js/' + f + '.js');
+const Z = G.ZDC; const S = (n) => new Uint8Array(fs.readFileSync(__dirname + '/../samples/' + n));
+const w = Z.compareBlocks(Z.parseDocx(S('old.docx')).blocks, Z.parseDocx(S('new.docx')).blocks, { ws: true });
+for (const it of w.items) console.log('W', it.no, it.label, it.where, '|', it.summary);
+const x = Z.compareBooks(Z.parseXlsx(S('old.xlsx'), 'old.xlsx'), Z.parseXlsx(S('new.xlsx'), 'new.xlsx'), { ws: true, alignCols: true });
+for (const it of x.items) console.log('X', it.sheet, it.label, it.where, '|', it.old, '→', it.neu, it.fOld || '', it.fNew || '');
+const c = Z.compareBooks(Z.parseXlsx(S('old.csv'), 'old.csv'), Z.parseXlsx(S('new.csv'), 'new.csv'), { ws: true });
+for (const it of c.items) console.log('C', it.sheet, it.label, it.where, '|', it.old, '→', it.neu);
+const p = Z.comparePptx(Z.parsePptx(S('old.pptx')), Z.parsePptx(S('new.pptx')), { ws: true });
+for (const s of p.slides) console.log('P', s.label, s.status, s.items.map((it) => `${it.label}@${it.where}: ${it.summary || (it.old + '→' + it.neu)}`).join(' ; '));

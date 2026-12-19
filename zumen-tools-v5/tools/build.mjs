@@ -1,0 +1,96 @@
+// 版5を1つの HTML ファイルにまとめる（オフラインで動く。外部のサイトには何も取りに行かない）
+//   node tools/build.mjs [出力先]
+import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const VERSION = '5.0', DATE = '2026-12-19';
+const out = process.argv[2] || join(root, 'dist', `図面差分チェッカー_v${VERSION}.html`);
+const nm = (p) => join(root, 'node_modules', p);
+const rd = (p) => readFileSync(p, 'utf8');
+const between = (s, a, b) => { const i = s.indexOf(a); if (i < 0) throw new Error('見つからない: ' + a); const j = s.indexOf(b, i + a.length); if (j < 0) throw new Error('見つからない: ' + b); return s.slice(i + a.length, j); };
+const once = (s, from, to, label) => { const n = s.split(from).length - 1; if (n !== 1) throw new Error(`置き換え「${label}」の対象が ${n} か所`); return s.replace(from, () => to); };
+const safe = (s) => s.replace(/<\/script/gi, '<\\/script');
+
+// ---------- 版4.4（図面の比較）を取り出す ----------
+const v44 = rd(join(root, 'src', 'v44.html'));
+const css44 = between(v44, '<style>', '</style>');
+let markup = between(v44, '<main>', '</main>');
+markup = once(markup, between(markup, '', '</h1>') + '</h1>', '', '見出し（版の表示）');
+markup = once(markup, '<li><b>Word・Excelなどの文書</b>：1行増えると後ろが全部ずれて、全部「変更」になります</li>',
+  '<li><b>Word・Excel・PowerPoint・文章のPDF</b>：この画面では1行増えると後ろが全部ずれます。<button type="button" class="linkbtn" data-goto="home">トップ</button>で種類を選ぶと、文書に合った比べ方ができます</li>', '苦手なこと（文書）');
+const workerSrc = between(v44, '<script id="workerSrc" type="text/plain">', '</script>');
+let main44 = between(v44, "<script>\n'use strict';\n(() => {", '})();\n</script>\n</body>');
+main44 = once(main44, "const PDFJS = 'vendor/pdfjs-3.11.174/';\n  pdfjsLib.GlobalWorkerOptions.workerSrc = `${PDFJS}pdf.worker.min.js`;",
+  'const pdfjsLib = window.ZDC.env.pdfjsLib;   // 同梱の PDF.js（起動のしかたは ZDC.env が決める）', 'PDF.js');
+main44 = once(main44, "      cMapUrl: new URL(`${PDFJS}cmaps/`, location.href).href, cMapPacked: true,\n      standardFontDataUrl: new URL(`${PDFJS}standard_fonts/`, location.href).href,\n",
+  '      ...window.ZDC.env.docOptions,   // 日本語の文字の対応表と標準フォントは同梱のもの\n', 'CMap と標準フォント');
+{
+  const a = main44.indexOf('  let pdfLibReady = null;\n  function loadPdfLib() {'), endMark = '    return pdfLibReady;\n  }\n', b = main44.indexOf(endMark, a);
+  if (a < 0 || b < 0) throw new Error('loadPdfLib が見つかりません');
+  main44 = main44.slice(0, a) + '  function loadPdfLib() { return window.ZDC.env.loadPdfLib(); }   // 同梱の pdf-lib\n' + main44.slice(b + endMark.length);
+}
+for (const bad of ['PDFJS', 'vendor/']) if (main44.includes(bad)) throw new Error('置き換え漏れ: ' + bad);
+
+// ---------- 同梱する部品 ----------
+const pdfjs = nm('pdfjs-dist');
+const pack = (dir, re, strip) => { const o = {}; for (const f of readdirSync(dir).sort()) if (re.test(f)) o[strip ? f.replace(re, '') : f] = readFileSync(join(dir, f)).toString('base64'); return o; };
+const cmaps = pack(join(pdfjs, 'cmaps'), /\.bcmap$/, true);
+const fonts = pack(join(pdfjs, 'standard_fonts'), /\.(pfb|ttf)$/, false);
+
+const JS = ['00-core', '10-diff', '21-docx', '22-xlsx', '23-pptx', '24-pdftext', '25-pdfvisual', '30-compare', '40-ui', '41-mode-text', '42-mode-slides', '43-mode-excel', '50-shell']
+  .map((f) => `// ===== ${f}.js =====\n` + rd(join(root, 'src', 'js', f + '.js'))).join('\n');
+const appCss = rd(join(root, 'src', 'css', 'app.css'));
+const boot = rd(join(root, 'src', 'boot.js'));
+const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/><path d="M5.5 9h3M5.5 12h3M15.5 9h3M15.5 12h3" /><path d="M15.5 15h3" stroke="#e60000"/><path d="M5.5 15h3" stroke="#005ae6"/></svg>';
+const views = ['pdftext', 'pdfslides', 'word', 'excel', 'ppt'].map((id) => `  <section class="view" id="view-${id}" hidden></section>`).join('\n');
+
+const html = `<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>図面差分チェッカー</title>
+<meta name="description" content="図面・文章のPDF・スライドのPDF・Word・Excel・PowerPoint の旧版と新版を比べ、違う所に色を付けて示します。処理はすべてブラウザ内で行い、ファイルは送信されません。">
+<style>${css44}
+${appCss}</style>
+</head>
+<body>
+<header class="appbar"><div class="appbar-in">
+  <button class="brand" id="goHome" title="トップ（種類を選ぶ）に戻る">${ICON}図面差分チェッカー <small>版 ${VERSION}（${DATE}）</small></button>
+  <nav class="modetabs" id="modeTabs" aria-label="比べるファイルの種類"></nav>
+</div></header>
+<main>
+  <section class="view" id="view-home"></section>
+  <section class="view" id="view-drawing" hidden>
+  <button class="backlink" id="drawBack">← ファイルの種類を選び直す</button>
+  <div class="mhead"><span class="ico c-drawing" id="drawIco"></span><h1>図面（PDF）の比較<small>.pdf</small></h1></div>
+  <div class="autonote" id="drawAuto"></div>
+${markup}
+  </section>
+${views}
+</main>
+<datalist id="zdcMemo"><option value="改正どおり"><option value="問題なし"><option value="要問い合わせ"><option value="要修正"><option value="変更ではない（誤検出）"></datalist>
+<script>${safe(rd(join(pdfjs, 'build', 'pdf.min.js')))}</script>
+<script type="text/plain" id="pdfWorkerSrc">${safe(rd(join(pdfjs, 'build', 'pdf.worker.min.js')))}</script>
+<script type="application/json" id="cmapData">${JSON.stringify(cmaps)}</script>
+<script type="application/json" id="fontData">${JSON.stringify(fonts)}</script>
+<script type="text/plain" id="pdfLibSrc">${safe(rd(nm('pdf-lib/dist/pdf-lib.min.js')))}</script>
+<script>${safe(rd(nm('fflate/umd/index.js')))}</script>
+<script>${safe(boot)}</script>
+<script id="workerSrc" type="text/plain">${workerSrc}</script>
+<script>
+'use strict';
+(() => {${main44}})();
+</script>
+<script>
+${safe(JS)}
+ZDC.VERSION = '${VERSION}';
+ZDC.shell.start();
+</script>
+</body>
+</html>
+`;
+mkdirSync(dirname(out), { recursive: true });
+writeFileSync(out, html);
+console.log('built', out, (html.length / 1048576).toFixed(2) + ' MB', 'cmaps', Object.keys(cmaps).length, 'fonts', Object.keys(fonts).length);

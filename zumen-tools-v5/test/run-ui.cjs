@@ -1,0 +1,132 @@
+// 1ファイル版を jsdom + node-canvas で動かして、6種類の比較を一通り試す（本物のブラウザではない）
+const { JSDOM, VirtualConsole } = require('jsdom');
+const fs = require('fs'), path = require('path');
+const DIST = process.argv[2] || path.join(__dirname, '..', 'dist', '図面差分チェッカー_v5.0.html');
+const OUT = process.argv[3] || '/tmp/v5out';
+const only = process.argv[4] || '';
+fs.mkdirSync(OUT, { recursive: true });
+const S = path.join(__dirname, '..', 'samples');
+const vc = new VirtualConsole(); const logs = [];
+for (const k of ['error', 'warn', 'log', 'info']) vc.on(k, (...a) => logs.push(k + ': ' + a.map(String).join(' ')));
+vc.on('jsdomError', (e) => logs.push('jsdomError: ' + (e.message || e)));
+const dom = new JSDOM(fs.readFileSync(DIST, 'utf8'), {
+  url: 'file:///tmp/zdc.html', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+  beforeParse(window) {
+    const blobs = new Map(); let n = 0;
+    const web = require('stream/web');
+    for (const k of ['ReadableStream', 'WritableStream', 'TransformStream']) if (!window[k]) window[k] = web[k];
+    window.TextDecoder = TextDecoder; window.TextEncoder = TextEncoder;
+    window.ImageData = require('canvas').ImageData;
+    window.__blobs = blobs; window.__downloads = []; window.__opened = [];
+    const rd = (b, how) => new Promise((res, rej) => { const fr = new window.FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr[how](b); });
+    window.Blob.prototype.arrayBuffer = function () { return rd(this, 'readAsArrayBuffer'); };
+    window.Blob.prototype.text = function () { return rd(this, 'readAsText'); };
+    window.URL.createObjectURL = (b) => { const u = 'blob:harness/' + (++n); blobs.set(u, b); return u; };
+    window.URL.revokeObjectURL = () => {};
+    window.HTMLAnchorElement.prototype.click = function () { window.__downloads.push({ href: this.href, name: this.download }); };
+    window.Element.prototype.scrollIntoView = function () {};
+    window.scrollTo = () => {};
+    window.open = () => null;
+    window.eval(`window.structuredClone = function sc(v) { const seen = new Map(); const c = (x) => { if (x === null || typeof x !== 'object') return x; if (seen.has(x)) return seen.get(x); let r;
+      if (ArrayBuffer.isView(x)) { const C = globalThis[x.constructor.name]; r = new C(x); } else if (x instanceof ArrayBuffer) r = x.slice(0);
+      else if (Array.isArray(x)) { r = []; seen.set(x, r); for (const e of x) r.push(c(e)); return r; }
+      else if (x instanceof Map) { r = new Map(); seen.set(x, r); for (const [k, e] of x) r.set(c(k), c(e)); return r; }
+      else { r = {}; seen.set(x, r); for (const k of Object.keys(x)) r[k] = c(x[k]); return r; } seen.set(x, r); return r; }; return c(v); };`);
+    // Worker の代わり：小さい（起動確認用）と PDF.js のものは「使えない」扱い、図面の画像処理は同じウィンドウで動かす
+    window.__readBlob = (u) => blobs.get(u).text();
+    window.__blobSize = (u) => (blobs.get(u) ? blobs.get(u).size : 0);
+    window.eval(`window.Worker = class {
+      constructor(u) {
+        if (!String(u).startsWith('blob:') || __blobSize(u) < 200 || __blobSize(u) > 400000) throw new Error('no worker');
+        this.q = []; this.onmessage = null; this.onerror = null;
+        const self = { postMessage: (d) => setTimeout(() => this.onmessage && this.onmessage({ data: structuredClone(d) }), 0), onmessage: null };
+        this.self = self;
+        __readBlob(u).then((src) => { (0, eval)('(function (self) {' + src + '\\n})')(self); this.ready = true; for (const m of this.q) this.postMessage(m); this.q = []; });
+      }
+      addEventListener(t, f) { if (t === 'message') this.onmessage = f; }
+      removeEventListener() {}
+      postMessage(d) { if (!this.ready) { this.q.push(d); return; } setTimeout(() => { try { this.self.onmessage({ data: structuredClone(d) }); } catch (e) { this.onerror && this.onerror({ message: String(e) }); } }, 0); }
+      terminate() {}
+    };`);
+  },
+});
+const w = dom.window, d = w.document;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(f, ms, label) { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { const v = f(); if (v) return v; } catch (e) {} await sleep(100); } throw new Error('timeout: ' + label); }
+const file = (p) => new w.File([fs.readFileSync(p)], path.basename(p), { lastModified: Date.now() });
+const setInput = (input, f) => { Object.defineProperty(input, 'files', { value: [f], configurable: true }); input.dispatchEvent(new w.Event('change')); };
+const txt = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+async function saveDownloads(prefix) {
+  for (const dl of w.__downloads.splice(0)) {
+    const buf = Buffer.from(await w.__blobs.get(dl.href).arrayBuffer());
+    const fn = path.join(OUT, prefix + '_' + dl.name.replace(/[\/\\]/g, '_'));
+    fs.writeFileSync(fn, buf); console.log('  保存:', path.basename(fn), buf.length, 'bytes');
+  }
+}
+async function docMode(id, a, b) {
+  console.log(`\n=== ${id} ===`);
+  w.ZDC.shell.go(id);
+  const root = d.getElementById('view-' + id);
+  setInput(root.querySelector('[data-file="a"]'), file(path.join(S, a)));
+  setInput(root.querySelector('[data-file="b"]'), file(path.join(S, b)));
+  await until(() => !root.querySelector('[data-act="run"]').disabled, 60000, id + ' load');
+  console.log('  読込:', txt(root.querySelector('[data-info="a"]')), '/', txt(root.querySelector('[data-info="b"]')));
+  root.querySelector('[data-act="run"]').click();
+  await until(() => root.querySelector('[data-el="res"]').classList.contains('on') && !root.querySelector('[data-el="prog"]').classList.contains('on'), 120000, id + ' run');
+  await sleep(300);
+  console.log('  集計:', txt(root.querySelector('[data-el="summary"]')));
+  const err = txt(root.querySelector('[data-el="err"].on')); if (err) console.log('  エラー:', err);
+  const warn = txt(root.querySelector('[data-el="warn"].on')); if (warn) console.log('  注意:', warn);
+  const list = [...root.querySelectorAll('[data-el="dlist"] tr[data-no]')].map((tr) => txt(tr));
+  console.log('  一覧:', list.length, '件'); for (const l of list.slice(0, 12)) console.log('   -', l);
+  // 1件目を選ぶ・確認済みにする
+  const tr = root.querySelector('[data-el="dlist"] tr[data-no]');
+  if (tr) { tr.click(); await sleep(800); console.log('  選択:', txt(root.querySelector('[data-el="selbox"]')).slice(0, 160)); const ck = root.querySelector('[data-el="selbox"] input[type=checkbox]'); ck.checked = true; ck.dispatchEvent(new w.Event('change')); await sleep(400); console.log('  進み:', txt(root.querySelector('[data-el="ckprog"]'))); }
+  root.querySelector('[data-act="csv"]').click(); root.querySelector('[data-act="report"]').click();
+  await saveDownloads(id);
+  fs.writeFileSync(path.join(OUT, id + '_body.html'), root.querySelector('[data-el="body"]').innerHTML);
+  return root;
+}
+(async () => {
+  await until(() => w.ZDC && w.ZDC.env && d.querySelectorAll('.kind').length === 6, 30000, 'start');
+  console.log('起動: mode=', w.ZDC.env.mode, '| 種類のボタン:', [...d.querySelectorAll('.kind b')].map((b) => b.textContent).join('・'));
+  const cases = { pdftext: ['old_text.pdf', 'new_text.pdf'], word: ['old.docx', 'new.docx'], excel: ['old.xlsx', 'new.xlsx'], ppt: ['old.pptx', 'new.pptx'], pdfslides: ['old_slides.pdf', 'new_slides.pdf'] };
+  for (const [id, [a, b]] of Object.entries(cases)) if (!only || only === id) await docMode(id, a, b);
+  if (!only || only === 'csv') await docMode('excel', 'old.csv', 'new.csv');
+  if (!only || only === 'wrong') {
+    console.log('\n=== 違う種類のファイル ===');
+    w.ZDC.shell.go('word'); const root = d.getElementById('view-word');
+    setInput(root.querySelector('[data-file="a"]'), file(path.join(S, 'old.xlsx'))); await sleep(300);
+    console.log('  ', txt(root.querySelector('[data-el="err"]')));
+  }
+  if (!only || only === 'drawing') {
+    console.log('\n=== drawing（版4.4） ===');
+    w.ZDC.shell.go('drawing');
+    setInput(d.getElementById('fileOld'), file(path.join(__dirname, 'pdf', 'old.pdf')));
+    setInput(d.getElementById('fileNew'), file(path.join(__dirname, 'pdf', 'new.pdf')));
+    await until(() => !d.getElementById('run').disabled, 30000, 'drawing load');
+    d.getElementById('run').click();
+    await until(() => d.getElementById('result').classList.contains('on') && !w.document.title.includes('%') && !d.getElementById('run').disabled, 300000, 'drawing run');
+    await sleep(1500);
+    console.log('  集計:', txt(d.getElementById('summary')).slice(0, 200));
+    d.getElementById('dlCsv').click(); await sleep(300); d.getElementById('dlPdf').click();
+    await until(() => w.__downloads.some((x) => /\.pdf$/.test(x.name)), 120000, 'drawing pdf');
+    await saveDownloads('drawing');
+    console.log('  エラー:', txt(d.getElementById('err')) || '(なし)');
+  }
+  if (!only || only === 'quick') {
+    console.log('\n=== トップに2つ置く（種類の見分け） ===');
+    for (const [a, b] of [['old_text.pdf', 'new_text.pdf'], ['old_slides.pdf', 'new_slides.pdf'], ['old.pptx', 'new.pptx'], [path.join('..', 'test', 'pdf', 'old.pdf'), path.join('..', 'test', 'pdf', 'new.pdf')]]) {
+      w.ZDC.shell.go('home'); const inp = d.getElementById('quickFile');
+      Object.defineProperty(inp, 'files', { value: [file(path.join(S, b)), file(path.join(S, a))], configurable: true }); inp.dispatchEvent(new w.Event('change'));
+      await until(() => w.ZDC.shell.current() !== 'home', 20000, 'quick ' + a);
+      const cur = w.ZDC.shell.current();
+      const note = cur === 'drawing' ? txt(d.getElementById('drawAuto')) : txt(d.querySelector(`#view-${cur} [data-el="auto"]`));
+      console.log(`  ${a} → ${cur}：${note.slice(0, 120)}`);
+      await sleep(1500);
+    }
+  }
+  const bad = logs.filter((l) => /error|Error/.test(l) && !/Not implemented|scrollTo|Could not parse CSS/.test(l));
+  console.log('\nログの中のエラー:', bad.length); for (const l of bad.slice(0, 20)) console.log('  ', l.slice(0, 300));
+  process.exit(0);
+})().catch((e) => { console.error('FAILED', e); console.error(logs.slice(-25).join('\n')); process.exit(1); });
