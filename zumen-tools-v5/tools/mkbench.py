@@ -147,5 +147,31 @@ for path, add in ((tmp_o, False), (tmp_n, True)):
 raster(tmp_o, f'{OUT}/scan_old.pdf', 0, 0, 1); raster(tmp_n, f'{OUT}/scan_new.pdf', 0.3, 6, 2)
 os.remove(tmp_o); os.remove(tmp_n)
 cases['scan'] = {'desc': 'スキャン図面（ノイズ・0.3°傾き・1mmずれ）で線を1本追加', 'truth': [box(200 * MM, 58 * MM, 60 * MM, 4 * MM, A3H, kind='追加')], 'pageW_mm': A3W / MM, 'pageH_mm': A3H / MM}
+# 16) 塗りの色だけの変更・塗りの追加・ハッチングの変更
+def fillc(c, W, H, col):
+    base(c, W, H, 1)
+    if col: c.setFillColorRGB(*col); c.rect(320 * MM, 200 * MM, 30 * MM, 15 * MM, stroke=1, fill=1); c.setFillColorRGB(0, 0, 0)
+    else: c.rect(320 * MM, 200 * MM, 30 * MM, 15 * MM, stroke=1, fill=0)
+case('fill_color', '塗りの色だけ変更（灰→赤）', A3W, A3H, lambda c, W, H: fillc(c, W, H, (0.6, 0.6, 0.6)), lambda c, W, H: fillc(c, W, H, (0.9, 0.1, 0.1)), [box(320 * MM, 200 * MM, 30 * MM, 15 * MM, A3H, kind='塗り')])
+case('fill_add', '枠の中を塗りつぶした（塗りの追加）', A3W, A3H, lambda c, W, H: fillc(c, W, H, None), lambda c, W, H: fillc(c, W, H, (0.6, 0.6, 0.6)), [box(320 * MM, 200 * MM, 30 * MM, 15 * MM, A3H, kind='塗り')])
+def hatch(c, W, H, step):
+    base(c, W, H, 1); c.rect(120 * MM, 180 * MM, 40 * MM, 20 * MM)
+    p = c.beginPath(); p.rect(120 * MM, 180 * MM, 40 * MM, 20 * MM); c.saveState(); c.clipPath(p, stroke=0)
+    x = 100
+    while x < 170: c.line(x * MM, 180 * MM, (x + 20) * MM, 200 * MM); x += step
+    c.restoreState()
+case('hatch', 'ハッチングの間隔を変更（3mm→2mm）', A3W, A3H, lambda c, W, H: hatch(c, W, H, 3), lambda c, W, H: hatch(c, W, H, 2), [box(120 * MM, 180 * MM, 40 * MM, 20 * MM, A3H, kind='ハッチング')])
+# 17) 文字だけの追加・削除（離れた2か所）
+def tad(c, W, H, a, b):
+    base(c, W, H, 1); c.setFont(F, 2.5 * MM * 0.8)
+    if a: c.drawString(60 * MM, 250 * MM, '撤去予定 A-3')
+    if b: c.drawString(330 * MM, 40 * MM, '新設 B-7')
+case('text_adddel', '文字の削除1か所と追加1か所（離れた場所）', A3W, A3H, lambda c, W, H: tad(c, W, H, True, False), lambda c, W, H: tad(c, W, H, False, True),
+     [box(60 * MM, 249 * MM, 22 * MM, 4 * MM, A3H, kind='文字削除'), box(330 * MM, 39 * MM, 15 * MM, 4 * MM, A3H, kind='文字追加')])
+# 18) 既存の線に重なる線の追加（色違い：赤い線を黒い線の上に）
+def ovc(c, W, H, add):
+    base(c, W, H, 1)
+    if add: c.setStrokeColorRGB(1, 0, 0); c.line(100 * MM, A3H * 0.5, 140 * MM, A3H * 0.5); c.setStrokeColorRGB(0, 0, 0)
+case('overlap_color', '既存の黒い線の上に赤い線を重ねて追加（見た目は赤に変わる）', A3W, A3H, lambda c, W, H: ovc(c, W, H, False), lambda c, W, H: ovc(c, W, H, True), [box(100 * MM, A3H * 0.5 - 1 * MM, 40 * MM, 2 * MM, A3H, kind='重なり')])
 json.dump(cases, open(f'{OUT}/truth.json', 'w'), ensure_ascii=False, indent=1)
 print(len(cases), 'cases')

@@ -81,6 +81,10 @@ const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m
       const err = (d.getElementById('err').textContent || '').trim(), warn = (d.getElementById('warn').textContent || '').trim();
       results.push({ name, desc: c.desc, truth: c.truth.length, hit: found.filter(Boolean).length, fp: fp.length, reported: rep.length, ms, summary, err, warn, rep, fpList: fp });
       fs.writeFileSync(path.join(OUT, name + '.csv'), rows.map((r) => r.join(',')).join('\n'));
+      const tb = d.getElementById('dlTextCsv');
+      if (tb) { const before = w.__downloads.length; tb.click(); await sleep(300); const t = w.__downloads.slice(before).find((x) => /\.csv$/.test(x.name));
+        if (t) { const tr = parseCsv(await w.__blobs.get(t.href).text()); fs.writeFileSync(path.join(OUT, name + '_text.csv'), tr.map((r) => r.join(',')).join('\n'));
+          const tl = tr.slice(1).filter((r) => r.length > 3 && r[2] !== '文字の変更なし'); if (tl.length) console.log(`     文字の変更一覧 ${tl.length}件: ` + tl.map((r) => `${r[2]}[${r[3]}→${r[4]}]`).join(' ')); } }
       console.log(`${name.padEnd(12)} 正解${c.truth.length} 検出${found.filter(Boolean).length} 余計${fp.length} 報告${rep.length} ${(ms / 1000).toFixed(1)}s | ${c.desc}${err ? ' | エラー:' + err : ''}`);
       for (const r of rep) console.log(`     ${r.pageLabel} ${r.kind} (${r.x},${r.y}) ${r.w}x${r.h} ${r.note}`);
     } catch (e) {
