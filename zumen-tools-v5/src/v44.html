@@ -115,6 +115,19 @@ select, input[type=number] {
   font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
   border-radius: 8px; padding: 6px 10px; min-width: 120px;
 }
+.areabox { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 14px; }
+.areabox .mm { display: none; gap: 6px; align-items: flex-end; }
+.areabox.on .mm { display: flex; }
+.areabox .mm input { width: 70px; }
+.areainfo { font-size: 13px; color: var(--muted); }
+.areapanel { margin-top: 12px; border: 1px solid var(--line, #dadce0); border-radius: 8px; padding: 12px; }
+.areapanel[hidden] { display: none; }
+.apwrap { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; user-select: none; touch-action: none; border: 1px solid #ccc; }
+.apwrap canvas { display: block; max-width: 100%; height: auto; }
+.apwrap .aprect { position: absolute; border: 2px dashed #1a73e8; background: rgba(26,115,232,.08); pointer-events: none; }
+.rng { position: absolute; border: 2px dashed #1a73e8; pointer-events: none; z-index: 0; }
+.rng.in { box-shadow: 0 0 0 200000px rgba(60,64,67,.22); }
+.rng.out { background: repeating-linear-gradient(45deg, rgba(60,64,67,.20) 0 6px, rgba(60,64,67,.05) 6px 12px); }
 .kindinfo { font-size: 13px; color: var(--muted); margin-top: 10px; min-height: 1.6em; }
 .kindinfo b { color: var(--text); }
 .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
@@ -315,6 +328,7 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
         <li>何mもある長い図面</li>
         <li>線や文字の<b>色だけ</b>の変更（黒 → 赤 など）、<b>線の太さ・実線と破線・塗り</b>の変更、<b>既存の線に重ねて描いた線</b>（CADから出したPDF）</li>
         <li>文字の追加・削除・書き換えを<b>1件1行の一覧（CSV）</b>で保存</li>
+        <li>表題欄を除くなど、<b>比べる範囲</b>を指定して比べる。結果を<b>雲マーク付きのPDF（注釈）</b>で保存</li>
         <li>図のまとまりが<b>別の場所・別のページに移った</b>こと</li>
         <li>ページが<b>増えた・減った・入れ替わった</b>図面</li>
       </ul>
@@ -382,6 +396,31 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
       <button type="button" class="preset" data-preset="standard" aria-pressed="true">標準<small>まずはこれ</small></button>
       <button type="button" class="preset" data-preset="sensitive" aria-pressed="false">細かく拾う<small>小さな変更を見逃したくない</small></button>
       <button type="button" class="preset" data-preset="robust" aria-pressed="false">ノイズに強く<small>汚れ・ズレが多いスキャン</small></button>
+    </div>
+    <div class="areabox" id="areaBox">
+      <label class="field">比べる範囲
+        <select id="area">
+          <option value="all" selected>図面全体</option>
+          <option value="in">囲んだ範囲だけ比べる</option>
+          <option value="out">囲んだ範囲を除いて比べる（表題欄など）</option>
+        </select>
+      </label>
+      <div class="mm">
+        <label class="field">左から (mm)<input type="number" id="areaX" min="0" step="0.5" value="0"></label>
+        <label class="field">上から (mm)<input type="number" id="areaY" min="0" step="0.5" value="0"></label>
+        <label class="field">幅 (mm)<input type="number" id="areaW" min="0" step="0.5" value="0"></label>
+        <label class="field">高さ (mm)<input type="number" id="areaH" min="0" step="0.5" value="0"></label>
+        <button type="button" class="ghost" id="areaPick">図の上で囲む</button>
+      </div>
+      <span class="areainfo" id="areaInfo"></span>
+    </div>
+    <div class="areapanel" id="areaPanel" hidden>
+      <p class="howto" style="margin:0 0 8px">旧版の図面の上をドラッグして、範囲を四角で囲んでください。すべてのページで同じ位置を使います。</p>
+      <div class="apwrap" id="apWrap"><canvas id="apCv" width="10" height="10"></canvas><div class="aprect" id="apRect" style="display:none"></div></div>
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="primary" id="apOk">この範囲にする</button>
+        <button type="button" class="ghost" id="apCancel">やめる</button>
+      </div>
     </div>
     <details>
       <summary>詳細設定</summary>
@@ -491,6 +530,7 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
           <button class="ghost" id="dlCsv">変更箇所一覧を保存 (CSV)</button>
           <button class="ghost" id="dlTextCsv" title="文字の追加・削除・書き換え・位置の変更と、注記の追加・削除を1件1行で書き出します">文字の変更一覧 (CSV)</button>
           <button class="ghost" id="dlPdf" style="font-weight:700">差分レポートを保存 (PDF・高解像度)</button>
+          <button class="ghost" id="dlCloud" title="新版のPDFの写しに、変更箇所を囲む雲マークと番号を注釈として書き込みます。元のファイルは変えません">雲マーク付きPDFを保存（注釈）</button>
           <span class="pdfstat" id="pdfStatus"></span>
           <span class="howto" id="viewHint">ドラッグで移動、Ctrl＋ホイールで拡大縮小</span>
         </div>
@@ -2013,6 +2053,8 @@ function findRegions(removed, added, w, h, p, recolor) {
       ntiles = tiles.length;
     }
 
+    const AR = areaRule();
+    if (AR) applyArea(flags, dw, dh, D, AR);
     prog('変更箇所をまとめています…', 94);
     const pad = Math.max(2, Math.round(15 * D / 300));
     const flagsView = flags.slice();   // 表示用に残す（ページを切り替えても再計算しないよう、圧縮して保持する）
@@ -2022,19 +2064,63 @@ function findRegions(removed, added, w, h, p, recolor) {
     if (vecInfo && vecInfo.styleNotes) { try { vecInfo.styleNotes(regions); } catch (e) { console.error(e); } delete vecInfo.styleNotes; }
     let textInfo = null;
     if (useText) {
-      const changes = textDiff(io.items, inew.items, scaleT(T, 1 / S));
+      let changes = textDiff(io.items, inew.items, scaleT(T, 1 / S));
+      if (AR) changes = changes.filter((c) => areaKeepChange(AR, c));
       textInfo = { n: changes.length };
       regions = mergeText(regions, changes, D, pad, dw, dh);
     }
     if (io.annots.length || inew.annots.length) {
-      regions = mergeText(regions, annotDiff(io.annots, inew.annots, scaleT(T, 1 / S)), D, pad, dw, dh);
+      let ad = annotDiff(io.annots, inew.annots, scaleT(T, 1 / S));
+      if (AR) ad = ad.filter((c) => areaKeepChange(AR, c));
+      regions = mergeText(regions, ad, D, pad, dw, dh);
     }
+    if (AR) regions = clampRegions(regions, D, AR);
     regions = orderRegions(regions, dw, dh, D);
 
     return { page: pageNo, po: PO(pageNo), pn: PN(pageNo), dpi, D, k, S, W, H, dw, dh, wPt: io.wPt, hPt: io.hPt, annotsOld: io.annots, annotsNew: inew.annots,
       itemsOld: io.items, itemsNew: inew.items, Tpt: T.identity ? null : scaleT(T, 1 / S),
-      flagsRLE: rle(flagsView), regions, T, how, kind, dp, textInfo, warn, ms: performance.now() - t0, ntiles, vec: !!vecInfo, vecInfo };
+      flagsRLE: rle(flagsView), regions, T, how, kind, dp, textInfo, warn, area: AR, ms: performance.now() - t0, ntiles, vec: !!vecInfo, vecInfo };
   }
+  // ---------- 比べる範囲（版5.3） ----------
+  // 範囲は旧版のページの左上からの mm で持ち、すべてのページに同じ位置を使う。
+  // 境目の扱い：位置合わせと線の照合はページ全体で行い（境目でずれが出ないように）、結果だけを範囲で切る。
+  //   線・塗り … 範囲の内側にかかる部分だけを変更として示す（外側の部分は示さない）
+  //   文字・注記 … 変わった文字（ひとまとまり）の中心が範囲の内側にあるものだけを示す
+  //   変更箇所の枠 … 「範囲だけ比べる」ときは範囲の内側に収める
+  function areaRule() {
+    const m = $('area').value; if (m === 'all') return null;
+    const x = +$('areaX').value, y = +$('areaY').value, w = +$('areaW').value, h = +$('areaH').value;
+    if (!(w > 0 && h > 0) || !(x >= 0) || !(y >= 0)) return null;
+    return { mode: m, x, y, w, h };
+  }
+  const areaHasPt = (A, xpt, ypt) => { const x = xpt * MM / 72, y = ypt * MM / 72; return x >= A.x && x <= A.x + A.w && y >= A.y && y <= A.y + A.h; };
+  const areaKeepChange = (A, c) => { const inside = areaHasPt(A, (c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2); return A.mode === 'in' ? inside : !inside; };
+  // 旗配列（表示の画素）のうち、範囲の外（除く範囲なら内）の変更の印を消す。線があるという印（bit0）は残す
+  function applyArea(flags, dw, dh, D, A) {
+    const s = D / MM;
+    const x0 = Math.max(0, Math.round(A.x * s)), x1 = Math.min(dw, Math.round((A.x + A.w) * s));
+    const y0 = Math.max(0, Math.round(A.y * s)), y1 = Math.min(dh, Math.round((A.y + A.h) * s));
+    for (let y = 0; y < dh; y++) {
+      const row = y * dw, iny = y >= y0 && y < y1;
+      if (A.mode === 'in') {
+        if (!iny) { for (let x = 0; x < dw; x++) flags[row + x] &= 1; continue; }
+        for (let x = 0; x < x0; x++) flags[row + x] &= 1;
+        for (let x = x1; x < dw; x++) flags[row + x] &= 1;
+      } else if (iny) for (let x = x0; x < x1; x++) flags[row + x] &= 1;
+    }
+  }
+  // 「範囲だけ比べる」とき、変更箇所の枠を範囲の内側に収める（枠の余白が範囲の外にはみ出さないように）
+  function clampRegions(regions, D, A) {
+    if (A.mode !== 'in') return regions;
+    const s = D / MM, rx0 = A.x * s, ry0 = A.y * s, rx1 = (A.x + A.w) * s, ry1 = (A.y + A.h) * s;
+    return regions.filter((g) => {
+      const x0 = Math.max(g.x, rx0), y0 = Math.max(g.y, ry0), x1 = Math.min(g.x + g.w, rx1), y1 = Math.min(g.y + g.h, ry1);
+      if (x1 - x0 < 0.5 || y1 - y0 < 0.5) return false;
+      g.x = x0; g.y = y0; g.w = x1 - x0; g.h = y1 - y0; return true;
+    });
+  }
+  const areaText = (A) => A ? `${A.mode === 'in' ? '囲んだ範囲だけ比べた' : '囲んだ範囲を除いて比べた'}（左から ${A.x}mm・上から ${A.y}mm、幅 ${A.w}×高さ ${A.h}mm）` : '';
+
   // 旗配列は大半が 0 なので、同じ値の連続をまとめて圧縮して持つ
   function rle(a) {
     const out = []; const n = a.length;
@@ -2208,6 +2294,7 @@ function findRegions(removed, added, w, h, p, recolor) {
       ${nM ? `<div class="stat"><b style="color:#0a8f6a">${nM}</b><span>移動（類似内容あり）</span></div>` : ''}
       ${nK ? `<div class="stat"><b style="color:#c800c8">${nK}</b><span>色だけ変更</span></div>` : ''}
       ${nT ? `<div class="stat"><b style="color:var(--note)">${nT}</b><span>文字・注記の変更を含む</span></div>` : ''}
+      ${r.area ? `<div class="stat"><b style="font-size:14px;line-height:1.9">${r.area.mode === 'in' ? '範囲だけ' : '範囲を除く'}</b><span>${r.area.x},${r.area.y} から ${r.area.w}×${r.area.h} mm</span></div>` : ''}
       <div class="stat"><b style="font-size:14px;line-height:1.9">${alignTxt}</b><span>${r.kind === 'cad' ? 'CAD' : 'スキャン'}・${r.vec ? '図形データで比較' : `${r.dpi} dpi`}・${(r.ms / 1000).toFixed(1)} 秒</span></div>`;
     if (r.regions.length > 300)
       showWarn('変更箇所がとても多く検出されました。位置合わせがうまくいっていない可能性があります。図面の種類や「ズレの許容幅」を見直してください。');
@@ -2540,6 +2627,10 @@ function findRegions(removed, added, w, h, p, recolor) {
   function drawPaneBoxes(p) {
     const r = state.result, v = state.sv, W = p.el.clientWidth, H = p.el.clientHeight, k = 72 / r.D;
     let html = '';
+    if (r.area) {   // 比べた範囲（点線）。範囲だけ比べたときは外を薄暗く、除いたときは中を斜線に
+      const A = r.area, q = 72 / MM, x = (A.x * q - v.cx) * v.z + W / 2, y = (A.y * q - v.cy) * v.z + H / 2;
+      html += `<div class="rng ${A.mode}" style="left:${x}px;top:${y}px;width:${A.w * q * v.z}px;height:${A.h * q * v.z}px"></div>`;
+    }
     r.regions.forEach((g, i) => {
       const x = (g.x * k - v.cx) * v.z + W / 2, y = (g.y * k - v.cy) * v.z + H / 2, w = g.w * k * v.z, h = g.h * k * v.z;
       if (x + w < -20 || y + h < -20 || x > W + 20 || y > H + 20) return;
@@ -3023,6 +3114,56 @@ function findRegions(removed, added, w, h, p, recolor) {
     download(new Blob(['\ufeff' + rows.map((x) => x.join(',')).join('\r\n')], { type: 'text/csv' }), `${name}.csv`);
   };
 
+  // ---------- 比べる範囲の指定（版5.3） ----------
+  const areaIds = ['areaX', 'areaY', 'areaW', 'areaH'];
+  function updateAreaInfo() {
+    const m = $('area').value, A = areaRule();
+    $('areaBox').classList.toggle('on', m !== 'all');
+    let t = '';
+    if (m !== 'all') {
+      t = A ? `${m === 'in' ? 'この範囲の中' : 'この範囲の外'}の変更だけを示します。範囲の境目にかかる線や塗りは、${m === 'in' ? '内側' : '外側'}の部分だけを示します。文字は中心の位置で決めます。`
+        : '「図の上で囲む」を押すか、mm で範囲を入れてください。';
+      if (A && state.result && !state.busy) t += ' 範囲を変えたときは「比較する」を押し直してください。';
+    }
+    $('areaInfo').textContent = t;
+  }
+  $('area').addEventListener('change', () => { updateAreaInfo(); if ($('area').value !== 'all' && !areaRule() && state.old) openAreaPanel(); });
+  for (const id of areaIds) $(id).addEventListener('input', updateAreaInfo);
+  let apPage = null, apDrag = null, apSel = null;
+  const apShow = (R) => {
+    const el = $('apRect'); if (!R || !apPage) { el.style.display = 'none'; return; }
+    Object.assign(el.style, { display: 'block', left: `${R.x / apPage.wmm * 100}%`, top: `${R.y / apPage.hmm * 100}%`, width: `${R.w / apPage.wmm * 100}%`, height: `${R.h / apPage.hmm * 100}%` });
+  };
+  async function openAreaPanel() {
+    if (!state.old) { $('areaInfo').textContent = '先に旧版のファイルを選んでください。'; return; }
+    const n = PO(+$('page').value || 1) || 1, page = await state.old.getPage(n), vp = page.getViewport({ scale: 1 });
+    const s = Math.min(1100 / vp.width, 900 / vp.height, 3), w = Math.round(vp.width * s), h = Math.round(vp.height * s);
+    const r = await renderRect(state.old, n, s, 0, 0, w, h);
+    const cv = $('apCv'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(r.cv, 0, 0); r.cv.width = 0;
+    apPage = { wmm: vp.width * MM / 72, hmm: vp.height * MM / 72 };
+    const A = areaRule(); apSel = A ? { x: A.x, y: A.y, w: A.w, h: A.h } : null; apShow(apSel);
+    $('areaPanel').hidden = false;
+    $('areaPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  const apMm = (e) => { const b = $('apCv').getBoundingClientRect(); return [Math.min(Math.max(0, (e.clientX - b.left) / b.width), 1) * apPage.wmm, Math.min(Math.max(0, (e.clientY - b.top) / b.height), 1) * apPage.hmm]; };
+  $('apWrap').addEventListener('pointerdown', (e) => { if (!apPage) return; apDrag = apMm(e); try { $('apWrap').setPointerCapture(e.pointerId); } catch (_) {} e.preventDefault(); });
+  $('apWrap').addEventListener('pointermove', (e) => {
+    if (!apDrag) return; const [x, y] = apMm(e);
+    apSel = { x: Math.min(x, apDrag[0]), y: Math.min(y, apDrag[1]), w: Math.abs(x - apDrag[0]), h: Math.abs(y - apDrag[1]) }; apShow(apSel);
+  });
+  const apEnd = () => { apDrag = null; };
+  $('apWrap').addEventListener('pointerup', apEnd); $('apWrap').addEventListener('pointercancel', apEnd);
+  $('apOk').onclick = () => {
+    if (apSel && apSel.w >= 1 && apSel.h >= 1) {
+      const r1 = (v) => Math.round(v * 2) / 2;   // 0.5mm 単位
+      $('areaX').value = r1(apSel.x); $('areaY').value = r1(apSel.y); $('areaW').value = r1(apSel.w); $('areaH').value = r1(apSel.h);
+      if ($('area').value === 'all') $('area').value = 'in';
+    }
+    $('areaPanel').hidden = true; updateAreaInfo();
+  };
+  $('apCancel').onclick = () => { $('areaPanel').hidden = true; updateAreaInfo(); };
+  $('areaPick').onclick = () => openAreaPanel();
+
   // 文字の変更一覧（版5.2）：枠ごとの注記に散らばっている文字の変更を、1件1行に並べ直して書き出す
   function textChangeRows() {
     const rows = [];
@@ -3247,6 +3388,7 @@ function findRegions(removed, added, w, h, p, recolor) {
     await put([{ text: '図面差分レポート', size: 20, bold: true },
       { text: `旧版：${state.oldName}`, size: 10 }, { text: `新版：${state.newName}`, size: 10 },
       { text: `作成：${new Date().toLocaleString('ja-JP')}　比較したページ：${all.length} ページ　変更箇所：合計 ${total} 件${moves ? `（うち移動 ${moves} 件）` : ''}`, size: 10 },
+      ...(all.some((r) => r.area) ? [{ text: `比べる範囲：${areaText(all.find((r) => r.area).area)}。範囲の外（除いた範囲）の変更は載せていません。`, size: 10, bold: true }] : []),
       { text: '赤＝削除（旧版のみ）　青＝追加（新版のみ）　紫＝線の色だけ変更　灰＝変更なし。拡大図の「旧版」「新版」は元の図面をそのまま貼っているので、拡大してもにじみません。', size: 9, color: '#5f6873' }]);
     for (const r of all) {
       y -= 6;
@@ -3310,6 +3452,127 @@ function findRegions(removed, added, w, h, p, recolor) {
     }
   }
   $('dlPdf').onclick = exportPdf;
+
+  // ---------- 雲マーク付き注釈PDF（版5.3） ----------
+  // 新版の PDF の写しに、変更箇所ごとに「雲マーク（Square 注釈・雲形の枠）」と「番号の札（FreeText 注釈）」を書き込む。
+  //  ・雲は変更箇所の枠の外側に描く（枠の中＝差分そのものは覆わない）。中は塗らない
+  //  ・番号は画面の一覧・CSV・差分レポートと同じ（ページごとに 1, 2, …）。札は他の変更箇所に重ならない場所に置く
+  //  ・元のファイル（読み込んだバイト列）は変えない。写しを pdf-lib で読み、注釈を足して別名で保存する
+  //  ・どのリーダーでも同じ見た目になるよう、注釈ごとに見た目（外観ストリーム）も書き込む
+  function fromOldPt(T, X, Y) {   // toOldPt の逆（旧版の pt → 新版の pt）
+    if (!T) return [X, Y];
+    const c = Math.cos(T.th), s = Math.sin(T.th), dx = X - T.cx - T.tx, dy = Y - T.cy - T.ty;
+    return [(c * dx + s * dy) / T.sc + T.cx, (-s * dx + c * dy) / T.sc + T.cy];
+  }
+  const CLOUD_RGB = [0.86, 0.1, 0.1], RANGE_RGB = [0.1, 0.45, 0.91];
+  const fmt = (v) => (Math.round(v * 100) / 100).toString();
+  // 長方形（PDF 座標）の周りを、外向きの半円をつないだ雲形にする
+  function cloudPath(x0, y0, x1, y1, r) {
+    const P = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], K = 0.5523;
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    let d = `${fmt(x0)} ${fmt(y0)} m`;
+    for (let e = 0; e < 4; e++) {
+      const [ax, ay] = P[e], [bx, by] = P[(e + 1) % 4], L = Math.hypot(bx - ax, by - ay);
+      const n = Math.max(1, Math.round(L / (2 * r))), ux = (bx - ax) / L, uy = (by - ay) / L;
+      let nx = -uy, ny = ux;
+      // 外向きの法線（長方形の中心から離れる向き）
+      if (((ax + bx) / 2 - cx) * nx + ((ay + by) / 2 - cy) * ny < 0) { nx = -nx; ny = -ny; }
+      for (let i = 0; i < n; i++) {
+        const px = ax + ux * L * i / n, py = ay + uy * L * i / n, qx = ax + ux * L * (i + 1) / n, qy = ay + uy * L * (i + 1) / n;
+        const rr = L / n / 2, mx = (px + qx) / 2 + nx * rr, my = (py + qy) / 2 + ny * rr;
+        d += ` ${fmt(px + nx * rr * K)} ${fmt(py + ny * rr * K)} ${fmt(mx - ux * rr * K)} ${fmt(my - uy * rr * K)} ${fmt(mx)} ${fmt(my)} c`;
+        d += ` ${fmt(mx + ux * rr * K)} ${fmt(my + uy * rr * K)} ${fmt(qx + nx * rr * K)} ${fmt(qy + ny * rr * K)} ${fmt(qx)} ${fmt(qy)} c`;
+      }
+    }
+    return d + ' h';
+  }
+  function pdfDate() {
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    return `D:${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+  }
+  // 1 ページ分の注釈を作る。戻り値は検証用の情報（雲の内側・外側、札の位置。PDF 座標）
+  async function cloudPage(doc, r, info) {
+    const L = PDFLib, ctx = doc.context, pj = await state.neu.getPage(PN(r.page)), vp = pj.getViewport({ scale: 1 });
+    const page = doc.getPage(PN(r.page) - 1), Tn = r.Tpt, k = 72 / r.D;
+    const toPdf = (x, y) => vp.convertToPdfPoint(x, y);
+    const rectPdf = (pts) => { const q = pts.map(([x, y]) => toPdf(x, y)); const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+    // 変更箇所の枠（新版の画面座標 pt）
+    const boxes = r.regions.map((g) => {
+      const c = [[g.x, g.y], [g.x + g.w, g.y], [g.x + g.w, g.y + g.h], [g.x, g.y + g.h]].map(([x, y]) => fromOldPt(Tn, x * k, y * k));
+      const xs = c.map((p) => p[0]), ys = c.map((p) => p[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    });
+    const longPt = Math.max(vp.width, vp.height), fs = Math.min(16, Math.max(7, longPt / 120)), bump = Math.min(6, Math.max(2.5, fs * 0.45)), gap = 1.5, lw = Math.max(0.8, fs / 10);
+    const now = pdfDate(), hex = (t) => L.PDFHexString.fromText(t), font = ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' });
+    const fontRef = ctx.register(font);
+    const form = (bbox, ops, matrix) => ctx.register(ctx.stream(ops, { Type: 'XObject', Subtype: 'Form', BBox: bbox, ...(matrix ? { Matrix: matrix } : {}), Resources: { Font: { Helv: fontRef } } }));
+    const placed = [];   // 置いた札（画面座標 pt）
+    const hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    // 範囲を指定して比べたときは、その範囲も点線の枠で書き込む
+    if (r.area) {
+      const A = r.area, q = 72 / MM, c = [[A.x, A.y], [A.x + A.w, A.y], [A.x + A.w, A.y + A.h], [A.x, A.y + A.h]].map(([x, y]) => fromOldPt(Tn, x * q, y * q));
+      // 点線は範囲の境目の少し外側（除く範囲なら内側）に引き、範囲の中の変更箇所に線が掛からないようにする
+      const R0 = rectPdf(c), off = (A.mode === 'in' ? 1 : -1) * (lw / 2 + 1), R = [R0[0] - off, R0[1] - off, R0[2] + off, R0[3] + off];
+      const ops = `q ${RANGE_RGB.join(' ')} RG ${fmt(lw)} w [6 4] 0 d ${fmt(R[0])} ${fmt(R[1])} ${fmt(R[2] - R[0])} ${fmt(R[3] - R[1])} re S Q`;
+      const Rr = [R[0] - lw, R[1] - lw, R[2] + lw, R[3] + lw];
+      page.node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Square', Rect: Rr, F: 4, C: RANGE_RGB, BS: { W: lw, S: 'D', D: [6, 4] },
+        T: hex('図面差分チェッカー'), Subj: hex('比べた範囲'), Contents: hex(A.mode === 'in' ? 'この範囲だけを比べました' : 'この範囲を除いて比べました'),
+        NM: hex(`zdc-${r.page}-area`), M: hex(now), AP: { N: form(Rr, ops) } })));
+    }
+    r.regions.forEach((g, i) => {
+      const b = boxes[i];
+      // 雲：枠（画面座標）を gap だけ広げた長方形の外側に半円を並べる
+      const R = rectPdf([[b[0] - gap, b[1] - gap], [b[2] + gap, b[1] - gap], [b[2] + gap, b[3] + gap], [b[0] - gap, b[3] + gap]]);
+      const ext = bump + lw, Rr = [R[0] - ext, R[1] - ext, R[2] + ext, R[3] + ext];
+      const ops = `q ${CLOUD_RGB.join(' ')} RG ${fmt(lw)} w 1 J 1 j ${cloudPath(R[0], R[1], R[2], R[3], bump)} S Q`;
+      const label = `${i + 1}`, kind = kindOf(g)[1], notes = notesOf(g, i).join(' / ');
+      const text = `No.${label}（${kind}）${notes ? '：' + notes : ''}${g.memo ? '　メモ：' + g.memo : ''}${g.ok ? '　確認済み' : ''}`;
+      const cloudRef = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Square', Rect: Rr, RD: [ext, ext, ext, ext], F: 4, C: CLOUD_RGB, CA: 1,
+        BS: { W: lw, S: 'S' }, BE: { S: 'C', I: 1 }, T: hex('図面差分チェッカー'), Subj: hex(`変更箇所 ${label}`), Contents: hex(text),
+        NM: hex(`zdc-${r.page}-${label}`), M: hex(now), AP: { N: form(Rr, ops) } }));
+      page.node.addAnnot(cloudRef);
+      // 番号の札：雲の外側の候補の位置から、ほかの変更箇所の枠・ほかの札・ページの外にかからない所を選ぶ（画面の向きで考える）
+      const tw = label.length * 0.556 * fs + fs * 0.8, th = fs * 1.35, o = ext + 1;
+      const cand = [[b[0] - gap - o - tw, b[1] - gap - o - th], [b[2] + gap + o, b[1] - gap - o - th], [b[0] - gap - o - tw, b[3] + gap + o], [b[2] + gap + o, b[3] + gap + o],
+        [b[0] - gap, b[1] - gap - o - th], [b[0] - gap, b[3] + gap + o], [b[0] - gap - o - tw, b[1]], [b[2] + gap + o, b[1]]].map(([x, y]) => [x, y, x + tw, y + th]);
+      const ok = (t) => t[0] >= 0 && t[1] >= 0 && t[2] <= vp.width && t[3] <= vp.height && !boxes.some((q) => hit(t, q)) && !placed.some((q) => hit(t, q));
+      const tag = cand.find(ok) || cand.find((t) => !boxes.some((q) => hit(t, q))) || cand[0];
+      placed.push(tag);
+      // 札の中身は画面の向き（左下が原点）で描き、Matrix でページの向きに合わせる（回転したページでも数字がまっすぐ見える）
+      const P0 = toPdf(tag[0], tag[3]), Pu = toPdf(tag[0] + 1, tag[3]), Pv = toPdf(tag[0], tag[3] - 1);
+      const M = [Pu[0] - P0[0], Pu[1] - P0[1], Pv[0] - P0[0], Pv[1] - P0[1], P0[0], P0[1]];
+      const TR = rectPdf([[tag[0], tag[1]], [tag[2], tag[1]], [tag[2], tag[3]], [tag[0], tag[3]]]);
+      const tops = `q ${CLOUD_RGB.join(' ')} rg 0 0 ${fmt(tw)} ${fmt(th)} re f BT /Helv ${fmt(fs)} Tf 1 1 1 rg ${fmt(fs * 0.4)} ${fmt(th * 0.27)} Td (${label}) Tj ET Q`;
+      page.node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'FreeText', Rect: TR, F: 4, Contents: hex(label), DA: L.PDFString.of(`/Helv ${fmt(fs)} Tf 1 1 1 rg`), Q: 1,
+        C: CLOUD_RGB, IRT: cloudRef, RT: 'Group', T: hex('図面差分チェッカー'), Subj: hex(`変更箇所 ${label} の番号`), NM: hex(`zdc-${r.page}-${label}-no`), M: hex(now),
+        AP: { N: form([0, 0, tw, th], tops, M) } })));
+      info.push({ page: r.page, pn: PN(r.page), no: i + 1, inner: R, outer: Rr, box: rectPdf([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]), tag: TR });
+    });
+  }
+  async function exportCloud() {
+    if (state.pdfMaking || state.busy) { pdfMsg('比較か PDF の作成が終わってから押してください。', true); return; }
+    const all = [...state.results.values()].filter((r) => !r.error && !r.only && r.regions && r.regions.length).sort((a, b) => a.page - b.page);
+    if (!state.results.size) { pdfMsg('先に「比較する」を実行してください。', true); return; }
+    if (!all.length) { pdfMsg('変更箇所が無いので、雲マークを書き込む所がありません。', true); return; }
+    const btn = $('dlCloud'); btn.disabled = true; state.pdfMaking = true;
+    try {
+      pdfMsg('雲マーク付きの PDF を作成しています…');
+      await loadPdfLib();
+      let doc;
+      try { doc = await PDFLib.PDFDocument.load(state.neuBytes.slice(), { updateMetadata: false }); }
+      catch (e) { throw new Error(/encrypt/i.test(String(e && e.message)) ? 'パスワードや保護の掛かった PDF には注釈を書き込めません' : '新版の PDF を読み直せませんでした'); }
+      const info = [];
+      for (const r of all) await cloudPage(doc, r, info);
+      const bytes = await doc.save({ useObjectStreams: false });
+      const name = `雲マーク付き_${state.newName.replace(/\.pdf$/i, '')}.pdf`;
+      state.lastCloud = { name, info, n: info.length }; window.__zdcLastCloud = state.lastCloud;   // 検証用（中身は座標と番号だけ）
+      download(new Blob([bytes], { type: 'application/pdf' }), name);
+      pdfMsg(`保存しました（${name}、雲マーク ${info.length} か所）。元の PDF は変えていません。`);
+    } catch (e) {
+      console.error(e); pdfMsg(`雲マーク付きの PDF を作れませんでした：${e.message || e}`, true);
+    } finally { state.pdfMaking = false; btn.disabled = false; }
+  }
+  $('dlCloud').onclick = exportCloud;
 
   // ---------- 前回までの比較（ブラウザ内に保存し、日をまたいでも読み込み直さずに開く） ----------
   // 旧版・新版の PDF と比較結果を、このパソコンのブラウザの保存領域（IndexedDB）に直近 5 件まで残す。外部には送らない

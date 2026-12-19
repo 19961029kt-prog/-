@@ -1,4 +1,4 @@
-# 図面差分チェッカー 版5.2（図面・文書・表・スライド）
+# 図面差分チェッカー 版5.3（図面・文書・表・スライド）
 
 旧版と新版のファイルを比べ、違う所に色を付けて示すツール。処理はすべてブラウザ内で行い、ファイルは送信しない。
 
@@ -9,7 +9,7 @@
 
 ```
 npm i pdfjs-dist@3.11.174 pdf-lib@1.17.1 fflate@0.8.2
-node tools/build.mjs        # dist/図面差分チェッカー_v5.2.html（1ファイル・オフラインで動く）
+node tools/build.mjs        # dist/図面差分チェッカー_v5.3.html（1ファイル・オフラインで動く）
 ```
 
 ## フォルダ
@@ -25,11 +25,14 @@ node tools/build.mjs        # dist/図面差分チェッカー_v5.2.html（1フ�
 
 SharePoint（SPFx）に載せるときは、`ZDC.env`（pdfjsLib・docOptions・loadPdfLib）を SPFx 側で用意すれば、同じ JS を使える。
 
-## 図面の検出精度の検証（版5.2）
+## 図面の検出精度の検証（版5.3）
 
 `bench/` に、答え（どこが変わったか）の分かっているダミー図面の組と `truth.json` がある（実図面は使わない）。
-`python3 tools/mkbench.py bench` で作り直し、`node test/bench.cjs dist/図面差分チェッカー_v5.2.html bench /tmp/bench` で採点する。
+`python3 tools/mkbench.py bench` で作り直し、`node test/bench.cjs dist/図面差分チェッカー_v5.3.html bench /tmp/bench` で採点する。
 版5.1 では、線の太さだけの変更と、実線→破線の変更も見つかるようにした（種別「線種・太さ」）。
 版5.2 では、塗りの色・塗りの追加（種別「塗り」「塗りの色」）、既存の線に重ねて描いた線（種別「重ね描き」）を見つけるようにし、
 クリップ（切り抜き）を考慮してハッチの枠が範囲内に収まるようにした。図面の画面に「文字の変更一覧（CSV）」を追加。ダミー26組で全検出・誤検出0。
 有料ツールとの比較は `tools/mkgap.py`（Excelのギャップ表を作る）。
+版5.3 では「比べる範囲の指定」（囲んだ範囲だけ／除く）と「雲マーク付き注釈PDF」（新版の写しに雲形の Square 注釈と番号の FreeText 注釈）を追加。
+範囲の検証は `python3 tools/mkarea.py bench_area bench` で作り、`node test/bench.cjs dist/図面差分チェッカー_v5.3.html bench_area /tmp/ba`。
+注釈PDFは `CLOUD=1` を付けて bench.cjs を動かし、`python3 test/verify_cloud.py /tmp/ba bench_area bench` で確かめる（PDFium・poppler・pdf.js）。

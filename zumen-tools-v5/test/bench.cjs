@@ -58,11 +58,26 @@ const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m
       await until(() => w.ZDC && w.ZDC.shell && d.querySelectorAll('.kind').length === 6, 30000, 'start');
       w.ZDC.shell.go('drawing');
       for (const [id, side] of [['fileOld', 'old'], ['fileNew', 'new']]) {
-        const f = new w.File([fs.readFileSync(path.join(BENCH, `${name}_${side}.pdf`))], `${name}_${side}.pdf`);
+        const f = new w.File([fs.readFileSync(path.join(BENCH, `${c.files || name}_${side}.pdf`))], `${c.files || name}_${side}.pdf`);
         const inp = d.getElementById(id); Object.defineProperty(inp, 'files', { value: [f], configurable: true }); inp.dispatchEvent(new w.Event('change'));
       }
       await until(() => !d.getElementById('run').disabled, 30000, 'load');
       await sleep(500);
+      if (c.area && c.area.drag) {   // 図の上でドラッグして囲む操作を試す
+        const sel = d.getElementById('area'); sel.value = c.area.mode; sel.dispatchEvent(new w.Event('change'));
+        await until(() => !d.getElementById('areaPanel').hidden && d.getElementById('apCv').width > 100, 20000, 'area panel');
+        const cv = d.getElementById('apCv'), PW = c.pageW_mm, PH = c.pageH_mm;
+        cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: PW * 2, height: PH * 2, right: PW * 2, bottom: PH * 2 });
+        const ev = (t, x, y) => { const e = new w.MouseEvent(t, { bubbles: true, clientX: x * 2, clientY: y * 2 }); e.pointerId = 1; d.getElementById('apWrap').dispatchEvent(e); };
+        ev('pointerdown', c.area.x + c.area.w, c.area.y + c.area.h); ev('pointermove', (c.area.x * 2 + c.area.w) / 2, c.area.y + 5); ev('pointermove', c.area.x, c.area.y); ev('pointerup', c.area.x, c.area.y);
+        d.getElementById('apOk').click(); await sleep(200);
+        const got = ['areaX', 'areaY', 'areaW', 'areaH'].map((id) => +d.getElementById(id).value);
+        console.log(`     ドラッグで囲んだ範囲：${got.join(', ')}（期待 ${[c.area.x, c.area.y, c.area.w, c.area.h].join(', ')}）／パネル ${d.getElementById('areaPanel').hidden ? '閉じた' : '開いたまま'}／${d.getElementById('areaInfo').textContent}`);
+      } else if (c.area) {   // 比べる範囲（版5.3）
+        const set = (id, v) => { const el = d.getElementById(id); el.value = v; el.dispatchEvent(new w.Event(id === 'area' ? 'change' : 'input')); };
+        set('areaX', c.area.x); set('areaY', c.area.y); set('areaW', c.area.w); set('areaH', c.area.h); set('area', c.area.mode);
+        await sleep(200);
+      }
       const t0 = Date.now();
       d.getElementById('run').click();
       await until(() => d.getElementById('result').classList.contains('on') && !w.document.title.includes('%') && !d.getElementById('run').disabled, 600000, 'run');
@@ -77,15 +92,36 @@ const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m
       const M = 2;
       const found = c.truth.map((t) => rep.some((r) => (r.page === t.page) && inter(r, t, M)));
       const fp = rep.filter((r) => !c.truth.some((t) => r.page === t.page && inter(r, t, 4)));
+      // 範囲の外の変更を出していないか：範囲だけ → 枠が範囲から 0.5mm を超えてはみ出す／除く → 枠の中心が除いた範囲の中。出してはいけない場所（forbid）に重なる枠も数える
+      const A = c.area, E = 0.5;
+      const outside = !A ? [] : rep.filter((r) => A.mode === 'in'
+        ? (r.x < A.x - E || r.y < A.y - E || r.x + r.w > A.x + A.w + E || r.y + r.h > A.y + A.h + E)
+        : (r.x + r.w / 2 > A.x && r.x + r.w / 2 < A.x + A.w && r.y + r.h / 2 > A.y && r.y + r.h / 2 < A.y + A.h));
+      const forbid = rep.filter((r) => (c.forbid || []).some((t) => inter(r, t, 0)));
       const summary = (d.getElementById('summary').textContent || '').replace(/\s+/g, ' ').trim();
       const err = (d.getElementById('err').textContent || '').trim(), warn = (d.getElementById('warn').textContent || '').trim();
-      results.push({ name, desc: c.desc, truth: c.truth.length, hit: found.filter(Boolean).length, fp: fp.length, reported: rep.length, ms, summary, err, warn, rep, fpList: fp });
+      results.push({ name, desc: c.desc, area: c.area || null, outside: outside.length, forbid: forbid.length, truth: c.truth.length, hit: found.filter(Boolean).length, fp: fp.length, reported: rep.length, ms, summary, err, warn, rep, fpList: fp });
       fs.writeFileSync(path.join(OUT, name + '.csv'), rows.map((r) => r.join(',')).join('\n'));
+      if (process.env.REPORT) {   // 差分レポート（PDF）も作れるか
+        const before = w.__downloads.length; d.getElementById('dlPdf').click();
+        await until(() => w.__downloads.length > before || /作れません/.test(d.getElementById('pdfStatus').textContent), 300000, 'report');
+        const t = w.__downloads.slice(before).find((x) => /\.pdf$/.test(x.name));
+        if (t) fs.writeFileSync(path.join(OUT, name + '_report.pdf'), Buffer.from(await w.__blobs.get(t.href).arrayBuffer()));
+        console.log(`     差分レポート：${d.getElementById('pdfStatus').textContent}`);
+      }
+      if (process.env.CLOUD && rep.length) {   // 雲マーク付き注釈PDF（版5.3）を書き出して保存
+        const shaBefore = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(BENCH, `${c.files || name}_new.pdf`))).digest('hex');
+      const before = w.__downloads.length, tc = Date.now(); d.getElementById('dlCloud').click();
+        await until(() => w.__downloads.length > before || /作れません/.test(d.getElementById('pdfStatus').textContent), 120000, 'cloud');
+        const t = w.__downloads.slice(before).find((x) => /\.pdf$/.test(x.name));
+        if (t) { fs.writeFileSync(path.join(OUT, name + '_cloud.pdf'), Buffer.from(await w.__blobs.get(t.href).arrayBuffer())); fs.writeFileSync(path.join(OUT, name + '_cloud.json'), JSON.stringify({ ...(w.__zdcLastCloud || {}), files: c.files || name, ms: Date.now() - tc, src_sha: require('crypto').createHash('sha256').update(fs.readFileSync(path.join(BENCH, `${c.files || name}_new.pdf`))).digest('hex'), src_sha_before: shaBefore })); console.log(`     雲マーク付きPDF：${d.getElementById('pdfStatus').textContent}`); }
+        else console.log(`     雲マーク付きPDF 失敗：${d.getElementById('pdfStatus').textContent}`);
+      }
       const tb = d.getElementById('dlTextCsv');
       if (tb) { const before = w.__downloads.length; tb.click(); await sleep(300); const t = w.__downloads.slice(before).find((x) => /\.csv$/.test(x.name));
         if (t) { const tr = parseCsv(await w.__blobs.get(t.href).text()); fs.writeFileSync(path.join(OUT, name + '_text.csv'), tr.map((r) => r.join(',')).join('\n'));
           const tl = tr.slice(1).filter((r) => r.length > 3 && r[2] !== '文字の変更なし'); if (tl.length) console.log(`     文字の変更一覧 ${tl.length}件: ` + tl.map((r) => `${r[2]}[${r[3]}→${r[4]}]`).join(' ')); } }
-      console.log(`${name.padEnd(12)} 正解${c.truth.length} 検出${found.filter(Boolean).length} 余計${fp.length} 報告${rep.length} ${(ms / 1000).toFixed(1)}s | ${c.desc}${err ? ' | エラー:' + err : ''}`);
+      console.log(`${name.padEnd(12)} 正解${c.truth.length} 検出${found.filter(Boolean).length} 余計${fp.length} 報告${rep.length}${A ? ` 範囲外${outside.length + forbid.length}` : ''} ${(ms / 1000).toFixed(1)}s | ${c.desc}${err ? ' | エラー:' + err : ''}`);
       for (const r of rep) console.log(`     ${r.pageLabel} ${r.kind} (${r.x},${r.y}) ${r.w}x${r.h} ${r.note}`);
     } catch (e) {
       console.log(`${name.padEnd(12)} 失敗 ${e.message} ${logs.slice(-3).join(' / ')}`);
