@@ -9,8 +9,10 @@ const S = path.join(__dirname, '..', 'samples');
 const vc = new VirtualConsole(); const logs = [];
 for (const k of ['error', 'warn', 'log', 'info']) vc.on(k, (...a) => logs.push(k + ': ' + a.map(String).join(' ')));
 vc.on('jsdomError', (e) => logs.push('jsdomError: ' + (e.message || e)));
-const dom = new JSDOM(fs.readFileSync(DIST, 'utf8'), {
-  url: 'file:///tmp/zdc.html', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+// SPFx 版を試すときは、DIST に SharePoint 版のビルド結果のフォルダ（ClientSideAssets）を渡す
+const SPFX = fs.statSync(DIST).isDirectory();
+const dom = new JSDOM(SPFX ? '<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>テスト用ページ</title></head><body><div id="host"></div></body></html>' : fs.readFileSync(DIST, 'utf8'), {
+  url: SPFX ? 'file://' + path.join(DIST, 'page.html') + (process.env.ZDC_WORKER ? '?zdcWorker=' + process.env.ZDC_WORKER : '') : 'file:///tmp/zdc.html', runScripts: 'dangerously', resources: SPFX ? 'usable' : undefined, pretendToBeVisual: true, virtualConsole: vc,
   beforeParse(window) {
     const blobs = new Map(); let n = 0;
     const web = require('stream/web');
@@ -88,6 +90,17 @@ async function docMode(id, a, b) {
   return root;
 }
 (async () => {
+  if (SPFX) {
+    w.define = (id, deps, factory) => {
+      class BaseClientSideWebPart { }
+      const mod = factory({ Version: { parse: () => ({}) } }, { BaseClientSideWebPart });
+      const wp = new mod.default(); wp.domElement = d.getElementById('host'); wp.render();
+    };
+    const main = fs.readdirSync(DIST).find((f) => /^zumen-diff-checker-web-part_.*\.js$/.test(f));
+    const sc = d.createElement('script'); sc.src = 'file://' + path.join(DIST, main); d.head.appendChild(sc);
+    await until(() => d.querySelector('.zdc-root') && d.querySelector('.zdc-root').dataset.zdcMode, 60000, 'spfx env');
+    console.log('SPFx:', d.querySelector('.zdc-foot').textContent);
+  }
   await until(() => w.ZDC && w.ZDC.env && d.querySelectorAll('.kind').length === 6, 30000, 'start');
   console.log('起動: mode=', w.ZDC.env.mode, '| 種類のボタン:', [...d.querySelectorAll('.kind b')].map((b) => b.textContent).join('・'));
   const cases = { pdftext: ['old_text.pdf', 'new_text.pdf'], word: ['old.docx', 'new.docx'], excel: ['old.xlsx', 'new.xlsx'], ppt: ['old.pptx', 'new.pptx'], pdfslides: ['old_slides.pdf', 'new_slides.pdf'] };

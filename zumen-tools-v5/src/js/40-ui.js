@@ -322,7 +322,7 @@ td.o{color:#5a1010}td.n{color:#0c2a5c}code{font-size:11px;background:#eef0f3;pad
 <div class="sum">${res.items.length ? st.map(([, n, lab]) => `<div><b>${n}</b>${esc(lab)}</div>`).join('') : '<div><b>違いは見つかりませんでした</b></div>'}</div>
 ${cfg.reportExtra ? cfg.reportExtra(res, P) : ''}
 ${res.items.length ? `<table><thead><tr><th>番号</th><th>種類</th><th>場所</th><th>旧版</th><th>新版</th><th>確認</th><th>メモ</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
-<p class="foot">図面差分チェッカー 版5.0 で作成。比較結果は確認のお手伝いです。最後は必ず原本で確かめてください。</p>
+<p class="foot">図面差分チェッカー 版${Z.VERSION || "5"} で作成。比較結果は確認のお手伝いです。最後は必ず原本で確かめてください。</p>
 ${autoPrint ? '<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script>' : ''}
 </body></html>`;
   };

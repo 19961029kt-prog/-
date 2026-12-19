@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '5.0', DATE = '2026-12-19';
+const VERSION = '5.1', DATE = '2026-12-19';
 const out = process.argv[2] || join(root, 'dist', `図面差分チェッカー_v${VERSION}.html`);
 const nm = (p) => join(root, 'node_modules', p);
 const rd = (p) => readFileSync(p, 'utf8');
@@ -93,4 +93,9 @@ ZDC.shell.start();
 `;
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, html);
+// SharePoint 版（SPFx）用の部品：見た目・画面・文書の比較の処理（版4.4 の処理と PDF.js などは SPFx 側で用意する）
+{
+  const shellMarkup = between(html, '<body>\n', '\n<script>');
+  writeFileSync(join(dirname(out), 'spfx-parts.json'), JSON.stringify({ version: VERSION, date: DATE, css: css44 + '\n' + appCss, markup: shellMarkup, docJs: JS }));
+}
 console.log('built', out, (html.length / 1048576).toFixed(2) + ' MB', 'cmaps', Object.keys(cmaps).length, 'fonts', Object.keys(fonts).length);
