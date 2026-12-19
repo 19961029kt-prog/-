@@ -97,6 +97,10 @@
     P.setFile = async (k, file) => {
       hideNotices();
       const ext = Z.extOf(file.name);
+      // 古い形式（.doc・.xls・.ppt）は、保存し直しを案内する
+      const OLD = { doc: ['Word', '.docx', 'Word 文書 (*.docx)'], xls: ['Excel', '.xlsx', 'Excel ブック (*.xlsx)'], ppt: ['PowerPoint', '.pptx', 'PowerPoint プレゼンテーション (*.pptx)'] };
+      if (OLD[ext]) { const [app, nx, kind] = OLD[ext]; return showErr(`「${file.name}」は古い形式（.${ext}）のため読めません。${app}で開き、「名前を付けて保存」で「${kind}」を選んで ${nx} にしてから選んでください。`); }
+      if (!file.size) return showErr(`「${file.name}」は中身が空です（0 バイト）。保存の途中で止まったファイルかもしれません。元のファイルを選び直してください。`);
       if (!cfg.accept.split(',').some((a) => a.trim() === '.' + ext)) {
         const other = ui.modeForExt(ext);
         if (other && other !== id) return showErr(`「${file.name}」は${ui.mode(other).title}のファイルです。`, other, file);
@@ -110,13 +114,15 @@
       q(`[data-name="${k}"]`).textContent = file.name; setInfo(k, '読み込み中…');
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
+        // パスワード付きの Word・Excel・PowerPoint は、中身が暗号化された別の入れ物になっている
+        if (bytes[0] === 0xd0 && bytes[1] === 0xcf && /^(docx|docm|xlsx|xlsm|pptx|pptm)$/.test(ext)) throw Z.userError(`「${file.name}」はパスワードで保護されているため読めません。パスワードを外して保存し直したファイルを選んでください。`);
         const model = await cfg.load(file, bytes, P);
         if (P.files[k] !== file) return;
         P.models[k] = model; setInfo(k, model.infoText || '');
       } catch (e) {
         console.error(e); P.files[k] = null; drop.classList.remove('ready'); setInfo(k, '');
         q(`[data-name="${k}"]`).textContent = 'クリックして選択、またはここにドロップ';
-        showErr(e && e.user ? e.message : `「${file.name}」を開けませんでした。ファイルが壊れているか、パスワードで保護されている可能性があります。`);
+        showErr(e && e.user ? (e.message.includes(file.name) ? e.message : `「${file.name}」の${e.message}`) : `「${file.name}」を開けませんでした。ファイルが壊れているか、パスワードで保護されている可能性があります。`);
       }
       refresh();
     };

@@ -35,7 +35,7 @@
     if (!fflate) throw new Error('ZIPを開く部品がありません');
     let files;
     try { files = fflate.unzipSync(u8); }
-    catch (e) { throw Z.userError('ファイルの中身を読めませんでした。壊れているか、パスワード付きの可能性があります。'); }
+    catch (e) { throw Z.userError('中身を読めませんでした。ファイルが壊れているか、パスワード付きの可能性があります。'); }
     const td = new TextDecoder('utf-8');
     return {
       names: Object.keys(files),

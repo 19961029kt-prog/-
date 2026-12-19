@@ -139,6 +139,40 @@ async function docMode(id, a, b) {
       await sleep(1500);
     }
   }
+  if (only === 'edge') {
+    const tmp = fs.mkdtempSync('/tmp/zdc-edge-');
+    const junk = (name, n) => { const f = path.join(tmp, name); fs.writeFileSync(f, n ? Buffer.from(Array.from({ length: n }, (_, i) => (i * 37 + 11) % 256)) : Buffer.alloc(0)); return f; };
+    const cases = { pdftext: 'old_text.pdf', pdfslides: 'old_slides.pdf', word: 'old.docx', excel: 'old.xlsx', ppt: 'old.pptx' };
+    const ext = { pdftext: 'pdf', pdfslides: 'pdf', word: 'docx', excel: 'xlsx', ppt: 'pptx' };
+    for (const [id, f] of Object.entries(cases)) {
+      for (const [label, a, b] of [['同じファイル', path.join(S, f), path.join(S, f)], ['壊れたファイル', path.join(S, f), junk('broken.' + ext[id], 5000)], ['空のファイル', path.join(S, f), junk('empty.' + ext[id], 0)], ['パスワード付き', path.join(S, f), (() => { const p2 = path.join(tmp, 'locked.' + ext[id]); fs.writeFileSync(p2, Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(4000)])); return p2; })()]]) {
+        w.ZDC.shell.go(id); const root = d.getElementById('view-' + id);
+        root.querySelector('[data-el="err"]').classList.remove('on');
+        setInput(root.querySelector('[data-file="a"]'), file(a)); setInput(root.querySelector('[data-file="b"]'), file(b));
+        const t0 = Date.now();
+        await until(() => !root.querySelector('[data-act="run"]').disabled || root.querySelector('[data-el="err"]').classList.contains('on') || Date.now() - t0 > 20000, 25000, 'edge ' + id);
+        let out;
+        if (!root.querySelector('[data-act="run"]').disabled) {
+          root.querySelector('[data-act="run"]').click();
+          await until(() => root.querySelector('[data-el="res"]').classList.contains('on') && !root.querySelector('[data-el="prog"]').classList.contains('on'), 60000, 'edge run ' + id);
+          out = '結果：' + txt(root.querySelector('[data-el="summary"]')).slice(0, 60);
+        } else out = 'エラー：' + txt(root.querySelector('[data-el="err"]')) + ' / 比較ボタン：' + (root.querySelector('[data-act="run"]').disabled ? '押せない' : '押せる') + ' / ' + txt(root.querySelector('[data-el="hint"]'));
+        console.log(`  ${id} ${label}：${out}`);
+      }
+    }
+    // 図面：同じファイル・壊れたファイル
+    for (const [label, b] of [['同じファイル', path.join(__dirname, 'pdf', 'old.pdf')], ['壊れたファイル', junk('broken.pdf', 5000)]]) {
+      w.ZDC.shell.go('drawing'); d.getElementById('err').classList.remove('on');
+      setInput(d.getElementById('fileOld'), file(path.join(__dirname, 'pdf', 'old.pdf'))); setInput(d.getElementById('fileNew'), file(b));
+      await sleep(3000);
+      if (!d.getElementById('run').disabled && label === '同じファイル') {
+        d.getElementById('run').click();
+        await until(() => d.getElementById('result').classList.contains('on') && !w.document.title.includes('%') && !d.getElementById('run').disabled, 120000, 'drawing same');
+        await sleep(1000);
+        console.log(`  drawing ${label}：結果：${txt(d.getElementById('summary')).slice(0, 60)}`);
+      } else console.log(`  drawing ${label}：エラー：${txt(d.getElementById('err'))} / 比較ボタン：${d.getElementById('run').disabled ? '押せない' : '押せる'}`);
+    }
+  }
   const bad = logs.filter((l) => /error|Error/.test(l) && !/Not implemented|scrollTo|Could not parse CSS/.test(l));
   console.log('\nログの中のエラー:', bad.length); for (const l of bad.slice(0, 20)) console.log('  ', l.slice(0, 300));
   process.exit(0);
