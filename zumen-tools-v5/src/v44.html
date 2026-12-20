@@ -1380,24 +1380,33 @@ function findRegions(removed, added, w, h, p, recolor) {
   }
   // DXF（版5.5）：読んで図面のPDFに描き直す。もう片方も DXF なら、2つを合わせた枠・同じ縮尺で両方を描き直す
   state.dxf = { old: null, neu: null, v3: null };
-  const dxfLayers = (X) => { if (!X.lay || X.layF !== X.F) { X.lay = DXF.layerIndex(X.m, X.F); X.layF = X.F; } return X.lay; };
+  const dxfLayers = (X, pg) => { if (!X.lay || X.layF !== X.F) { X.lay = {}; X.layF = X.F; } return X.lay[pg] || (X.lay[pg] = DXF.layerIndex(X.m, X.F, pg)); };
+  // DXF のページの名前（モデル空間・レイアウト「…」）。旧版・新版の両方が DXF なら、同じ名前のページどうしを組にする
+  const dxfOf = (doc) => (state.dxfView && state.dxfView.old && state.dxfView.old.doc === doc ? state.dxfView.old : state.dxfView && state.dxfView.neu && state.dxfView.neu.doc === doc ? state.dxfView.neu : ['old', 'neu', 'v3'].map((k) => state.dxf[k]).find((X) => X && X.doc === doc));
+  function dxfPairs() {
+    const a = dxfOf(state.old), b = dxfOf(state.neu); if (!a || !b || !a.names || !b.names || (a.names.length === 1 && b.names.length === 1)) return null;
+    return buildPairs(a.names.map((nm) => b.names.indexOf(nm) + 1), b.names.length);
+  }
   async function loadDxf(bytes, key, name, nameId, drop) {
     const fail = (m) => { const e = new Error(m); e.dxf = true; return e; };
     let D, m;
     try { D = DXF.parse(bytes); m = DXF.build(D); }
     catch (e) { throw fail(e && e.message === 'binary' ? `「${name}」はバイナリ形式のDXFです。CADでテキスト形式（ASCII）のDXFとして保存し直してください。` : `「${name}」をDXFとして読めませんでした。`); }
-    if (!m.L.length && !m.F.length && !m.T.length) throw fail(`「${name}」のモデル空間に、比べられる図形がありませんでした（ペーパー空間だけに描いた図面や、3Dの図形だけの図面は比べられません）。`);
+    if (!DXF.pagesOf(m).length) throw fail(`「${name}」には、比べられる図形がありませんでした（モデル空間にもレイアウトにも、線・文字などの2Dの図形がありません）。`);
     state.dxf[key] = { m, name, nameId, drop, enc: D.enc, ver: D.ver };
     const KS = ['old', 'neu', 'v3'].filter((k) => state.dxf[k]);
     // 読んだ DXF すべて（3つ目の版も）を合わせた枠と縮尺で描く
-    const F = DXF.frame(...KS.map((k) => state.dxf[k].m));
-    const sameF = (A, B) => A && B && ['x0', 'y0', 'x1', 'y1', 'div'].every((q) => A[q] === B[q]);
+    // ページ（モデル空間・レイアウトごと）の枠を、読んだすべての版で合わせる
+    const F = DXF.frames(...KS.map((k) => state.dxf[k].m));
+    const sameF = (A, B) => A && B && JSON.stringify(A) === JSON.stringify(B);
     for (const k of [key, ...KS.filter((q) => q !== key)]) {
       const X = state.dxf[k];
       if (k !== key && sameF(X.F, F)) continue;   // もう片方は枠が変わらなければ描き直さない（表示中のページを止めない）
-      const pdf = DXF.toPdf(X.m, F); X.F = F;
+      const pdf = DXF.toPdf(X.m, F); X.F = F; X.names = pdf.names; X.keys = pdf.keys; X.lay = null;
       await openDocBytes(pdf.bytes, k, X.name, X.nameId, X.drop);
-      $(X.nameId).textContent = `${X.name}（DXF：図面に描き直して比べます${F.div > 1 ? `。大きいので 1/${F.div} に縮めます` : ''}）`;
+      X.doc = state.slot[k].doc;
+      const divs = [...new Set(pdf.keys.map((q) => F[q].div).filter((d) => d > 1))];
+      $(X.nameId).textContent = `${X.name}（DXF：図面に描き直して比べます。${pdf.names.length > 1 ? `${pdf.names.length}ページ：${pdf.names.map((nm, i) => `${i + 1}＝${nm}`).join('、')}` : pdf.names[0]}${divs.length ? `。大きいので 1/${divs.join('・1/')} に縮めます` : ''}）`;
     }
     const notes = [];
     for (const k of ['old', 'neu', 'v3']) {
@@ -1518,6 +1527,7 @@ function findRegions(removed, added, w, h, p, recolor) {
     if (!ready) { $('pairInfo').innerHTML = ''; return; }
     const seq = ++pairSeq, no = state.old.numPages, nn = state.neu.numPages;
     state.pairsManual = false;
+    if (!preset) preset = dxfPairs();   // DXF どうしは、モデル空間・同じ名前のレイアウトどうしを組にする（版5.7）
     if (preset) state.pairs = preset;
     else if (no === 1 && nn === 1) state.pairs = [{ o: 1, n: 1 }];
     else {
@@ -1544,7 +1554,8 @@ function findRegions(removed, added, w, h, p, recolor) {
     const sel = $('page'), cur = sel.value; sel.innerHTML = '';
     const paired = state.pairs.map((p, i) => i + 1).filter((k) => PO(k) && PN(k));
     if (n > 1) sel.add(new Option(pairsId() ? `すべてのページ（${n} ページ）` : `すべてのページ（${paired.length} 組${n > paired.length ? `＋追加・削除 ${n - paired.length} ページ` : ''}）`, 'all'));
-    for (const k of paired) sel.add(new Option(pairsId() ? `${k} ページ目` : PO(k) === PN(k) ? `${PO(k)} ページ目` : `旧版 ${PO(k)} ↔ 新版 ${PN(k)} ページ目`, k));
+    const dn = dxfOf(state.old), dnm = (k) => (dn && dn.names && dn.names[PO(k) - 1] ? `（${dn.names[PO(k) - 1]}）` : '');
+    for (const k of paired) sel.add(new Option((pairsId() ? `${k} ページ目` : PO(k) === PN(k) ? `${PO(k)} ページ目` : `旧版 ${PO(k)} ↔ 新版 ${PN(k)} ページ目`) + dnm(k), k));
     sel.disabled = sel.options.length <= 1;
     if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
   }
@@ -2280,7 +2291,9 @@ function findRegions(removed, added, w, h, p, recolor) {
     const useText = $('textcmp').value === '1' && kind === 'cad' && io.items.length && inew.items.length;
     let Tt = null, how = '';
     const manual = $('align').value === 'manual' && state.manualT ? state.manualT : null;   // 手動の基準点で求めた変換（pt）
-    const alv = $('align').value === 'manual' && !manual ? '1' : $('align').value;      // 基準点がまだ無いときは自動
+    // DXF どうし（版5.7）：同じ枠・同じ縮尺で描き直しているので、自動の位置合わせはしない（ビューポートの縮尺の変更などを「全体のずれ」と取り違えないように）
+    const dxfBoth = !manual && $('align').value !== 'manual' && !!(dxfOf(state.old) && dxfOf(state.neu));
+    const alv = dxfBoth ? '0' : $('align').value === 'manual' && !manual ? '1' : $('align').value;      // 基準点がまだ無いときは自動
     if (manual) { Tt = manual; }
     else if (alv === '1' && useText) Tt = textAlign(io.items, inew.items, io.wPt / 2, io.hPt / 2);
     const needEstimate = alv === '1' && !Tt;
@@ -2371,9 +2384,9 @@ function findRegions(removed, added, w, h, p, recolor) {
     regions = orderRegions(regions, dw, dh, D);
     // DXF（版5.5）：変更箇所にある図形のレイヤ名（旧版・新版の両方から）
     const DV = state.dxfView || state.dxf;
-    if (DV && DV.old && DV.neu && DV.old.F && pageNo === 1) {
+    if (DV && DV.old && DV.neu && DV.old.F && DV.old.doc === state.old && DV.neu.doc === state.neu) {
       try {
-        const lo = dxfLayers(DV.old), ln = dxfLayers(DV.neu), f = MM / D;
+        const lo = dxfLayers(DV.old, PO(pageNo)), ln = dxfLayers(DV.neu, PN(pageNo)), f = MM / D;
         for (const g of regions) {
           const b = [g.x * f - 0.5, g.y * f - 0.5, (g.x + g.w) * f + 0.5, (g.y + g.h) * f + 0.5], st = new Set([...lo(b), ...ln(b)]);
           if (st.size) g.layers = [...st].slice(0, 4).concat(st.size > 4 ? [`ほか${st.size - 4}`] : []);

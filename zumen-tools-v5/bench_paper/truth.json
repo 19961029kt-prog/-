@@ -1,0 +1,229 @@
+{
+ "p_same": {
+  "desc": "変更なし（モデル空間・レイアウト2枚とも）",
+  "files": "p_same",
+  "ext": "dxf",
+  "truth": [],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_title": {
+  "desc": "表題欄の文字の書き換え（レイアウト「A3図面」：改訂 A→B）",
+  "files": "p_title",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 2,
+    "x": 304,
+    "y": 272,
+    "w": 26,
+    "h": 6,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_note": {
+  "desc": "レイアウトの紙の上に線を追加（ビューポートの外）",
+  "files": "p_note",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 2,
+    "x": 29,
+    "y": 266,
+    "w": 102,
+    "h": 2,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_title_color": {
+  "desc": "表題欄の枠の色だけ変更（ペーパー空間の図形）",
+  "files": "p_title_color",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 2,
+    "x": 299,
+    "y": 254,
+    "w": 120,
+    "h": 42,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_model_line": {
+  "desc": "モデル空間に線を追加：モデル空間のページと、A3図面のビューポートの中に出る",
+  "files": "p_model_line",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 1,
+    "x": 109,
+    "y": 349,
+    "w": 202,
+    "h": 2,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 59.5,
+    "y": 211.5,
+    "w": 101.0,
+    "h": 1.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_outside": {
+  "desc": "モデル空間の、どのビューポートにも入らない所に線を追加：モデル空間のページにだけ出る",
+  "files": "p_outside",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 1,
+    "x": 789,
+    "y": 14,
+    "w": 17,
+    "h": 17,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_detail": {
+  "desc": "詳細図に入る所に円を追加：モデル空間・A3図面・詳細図（2倍）の3ページに出る",
+  "files": "p_detail",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 1,
+    "x": 599,
+    "y": 119,
+    "w": 22,
+    "h": 22,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 304.5,
+    "y": 96.5,
+    "w": 11.0,
+    "h": 11.0,
+    "kind": ""
+   },
+   {
+    "page": 3,
+    "x": 198.0,
+    "y": 175.0,
+    "w": 44.0,
+    "h": 44.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_sym_del": {
+  "desc": "モデル空間の記号を1つ削除：モデル空間とA3図面に出る",
+  "files": "p_sym_del",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 1,
+    "x": 350,
+    "y": 186,
+    "w": 22,
+    "h": 28,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 180.0,
+    "y": 130.0,
+    "w": 11.0,
+    "h": 14.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_vp_scale": {
+  "desc": "A3図面のビューポートの縮尺だけ変更（1/2 → 約1/2.1）：A3図面のビューポートの中だけが変わる",
+  "files": "p_vp_scale",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 2,
+    "x": 30,
+    "y": 42,
+    "w": 360,
+    "h": 200,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_frozen": {
+  "desc": "A3図面のビューポートで「注記」レイヤを凍結：A3図面のビューポートの中の文字が消える",
+  "files": "p_frozen",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 2,
+    "x": 30,
+    "y": 42,
+    "w": 360,
+    "h": 200,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_layout_add": {
+  "desc": "レイアウト「配線図」を追加（新版だけにあるページ）",
+  "files": "p_layout_add",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 4,
+    "kind": "ページ追加",
+    "x": 0,
+    "y": 0,
+    "w": 0,
+    "h": 0
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ },
+ "p_r12": {
+  "desc": "AutoCAD R12 形式のDXF：ペーパー空間の表題欄の文字の書き換え",
+  "files": "p_r12",
+  "ext": "dxf",
+  "truth": [
+   {
+    "page": 2,
+    "x": 304,
+    "y": 272,
+    "w": 26,
+    "h": 6,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317
+ }
+}

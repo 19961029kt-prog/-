@@ -70,7 +70,7 @@
     function parse(bytes) {
       const { text, ver, enc } = decode(bytes);
       const P = pairs(text);
-      const H = {}, layers = new Map(), ltypes = new Map(), styles = new Map(), blocks = new Map();
+      const H = {}, layers = new Map(), ltypes = new Map(), styles = new Map(), blocks = new Map(), layouts = [];
       let ents = [], nSec = 0;
       for (let i = 0; i < P.length; i++) {
         if (P[i][0] !== 0 || P[i][1].trim() !== 'SECTION' || !P[i + 1] || P[i + 1][0] !== 2) continue;
@@ -84,7 +84,7 @@
           const r = entities(P, i, 'ENDSEC'); i = r.i;
           for (const e of r.list) {
             const nm = (get(e, 2, '') || '').trim();
-            if (e.type === 'LAYER') layers.set(nm.toUpperCase(), { name: nm, color: getN(e, 62, 7), flags: getN(e, 70, 0), lt: (get(e, 6, 'CONTINUOUS') || '').trim(), lw: getN(e, 370, -3), tc: get(e, 420) });
+            if (e.type === 'LAYER') layers.set(nm.toUpperCase(), { h: (get(e, 5, '') || '').trim().toUpperCase(), name: nm, color: getN(e, 62, 7), flags: getN(e, 70, 0), lt: (get(e, 6, 'CONTINUOUS') || '').trim(), lw: getN(e, 370, -3), tc: get(e, 420) });
             else if (e.type === 'LTYPE') ltypes.set(nm.toUpperCase(), e.g.filter(([c]) => c === 49).map(([, v]) => num(v)));
             else if (e.type === 'STYLE') styles.set(nm.toUpperCase(), { wf: getN(e, 41, 1) || 1, h: getN(e, 40, 0) });
           }
@@ -92,18 +92,27 @@
           const r = entities(P, i, 'ENDSEC'); i = r.i;
           let cur = null;
           for (const e of r.list) {
-            if (e.type === 'BLOCK') { cur = { name: (get(e, 2, '') || '').trim(), bx: getN(e, 10, 0), by: getN(e, 20, 0), ents: [] }; blocks.set(cur.name.toUpperCase(), cur); }
+            if (e.type === 'BLOCK') { cur = { name: (get(e, 2, '') || '').trim(), owner: (get(e, 330, '') || '').trim().toUpperCase(), bx: getN(e, 10, 0), by: getN(e, 20, 0), ents: [] }; blocks.set(cur.name.toUpperCase(), cur); }
             else if (e.type === 'ENDBLK') cur = null;
             else if (cur) cur.ents.push(e);
           }
           for (const b of blocks.values()) b.ents = group(b.ents);
         } else if (name === 'ENTITIES') {
           const r = entities(P, i, 'ENDSEC'); i = r.i; ents = group(r.list);
+        } else if (name === 'OBJECTS') {   // レイアウト（版5.7）：名前・タブの順番・中身を持つブロックの表の番号
+          const r = entities(P, i, 'ENDSEC'); i = r.i;
+          for (const e of r.list) {
+            if (e.type !== 'LAYOUT') continue;
+            const k = e.g.findIndex(([c, v]) => c === 100 && v.trim() === 'AcDbLayout'); if (k < 0) continue;
+            const L = { name: '', tab: 0, brec: '' };
+            for (const [c, v] of e.g.slice(k + 1)) { if (c === 1 && !L.name) L.name = v.trim(); else if (c === 71) L.tab = num(v); else if (c === 330 && !L.brec) L.brec = v.trim().toUpperCase(); }
+            layouts.push(L);
+          }
         }
       }
       if (!nSec) throw new Error('notdxf');
       const hv = (k, c, d) => { const a = H[k]; if (!a) return d; for (const [cc, v] of a) if (cc === c) return v; return d; };
-      return { ver, enc, H, hv, layers, ltypes, styles, blocks, ents };
+      return { ver, enc, H, hv, layers, ltypes, styles, blocks, ents, layouts };
     }
     // ---- 色 ----
     function aci(i) {
@@ -197,17 +206,20 @@
     // ---- 図形を描くもの（図面の mm）に展開する ----
     // out：{ L: 線 [{pts, col, lw, dash, layer}], F: 塗り [{paths, col, layer}], T: 文字 [{x, y, h, rot, wf, s, col, layer}] }
     function build(D) {
-      const ins = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 0: 1 }[D.hv('$INSUNITS', 70, 0) | 0] || 1;
+      const unit = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 0: 1 }[D.hv('$INSUNITS', 70, 0) | 0] || 1;
+      let ins = unit;   // 図面の単位 → mm（ペーパー空間とビューポートの中は 1：紙の mm）
       const LTS = num(D.hv('$LTSCALE', 40, 1)) || 1;
-      const out = { L: [], F: [], T: [], skipped: new Map(), layersUsed: new Set(), unit: ins };
-      const skip = (t) => out.skipped.set(t, (out.skipped.get(t) || 0) + 1);
+      const skipped = new Map(), mk = () => ({ L: [], F: [], T: [], layersUsed: new Set(), vps: [] });
+      let out = mk();
+      const skip = (t) => skipped.set(t, (skipped.get(t) || 0) + 1);
       const layerOf = (nm) => D.layers.get((nm || '0').toUpperCase());
-      function walk(list, M, inh, depth) {
+      function walk(list, M, inh, depth, opt) {
         if (depth > 16) return;
         for (const e of list) {
           if (getN(e, 60, 0) === 1) continue;                 // 見えない図形
-          if (depth === 0 && getN(e, 67, 0) === 1) continue;  // ペーパー空間
+          if (depth === 0 && !(opt && opt.paper) && getN(e, 67, 0) === 1) continue;  // ペーパー空間（モデル空間を描くとき）
           let lay = (get(e, 8, '0') || '0').trim(); if (lay === '0' && inh) lay = inh.layer;
+          if (opt && opt.frozen && opt.frozen.has(lay.toUpperCase())) continue;   // そのビューポートで凍結したレイヤ
           const L = layerOf(lay);
           if (L && (L.color < 0 || (L.flags & 1))) continue;  // 非表示・凍結のレイヤ
           // 色
@@ -300,22 +312,62 @@
           } else if (T === 'INSERT' || T === 'DIMENSION') {
             const B = D.blocks.get((get(e, 2, '') || '').trim().toUpperCase()); if (!B) { skip(T === 'DIMENSION' ? '寸法（形の無いもの）' : 'ブロック（定義の無いもの）'); continue; }
             const sub = { layer: lay, col, lw: lw * 100, lt, lts: elts };
-            if (T === 'DIMENSION') { walk(B.ents, M, sub, depth + 1); continue; }
+            if (T === 'DIMENSION') { walk(B.ents, M, sub, depth + 1, opt); continue; }
             const sx = getN(e, 41, 1), sy = getN(e, 42, 1), rot = getN(e, 50, 0) * Math.PI / 180;
             const nc = Math.max(1, getN(e, 70, 1)), nr = Math.max(1, getN(e, 71, 1)), csp = getN(e, 44, 0), rsp = getN(e, 45, 0);
             for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
               const ox = getN(e, 10, 0) + (c * csp) * Math.cos(rot) - (r * rsp) * Math.sin(rot), oy = getN(e, 20, 0) + (c * csp) * Math.sin(rot) + (r * rsp) * Math.cos(rot);
               const Mi = mm(Mo, mm([Math.cos(rot), Math.sin(rot), -Math.sin(rot), Math.cos(rot), ox, oy], [sx, 0, 0, sy, -B.bx * sx, -B.by * sy]));
-              walk(B.ents, Mi, sub, depth + 1);
+              walk(B.ents, Mi, sub, depth + 1, opt);
             }
-            if (e.sub) walk(e.sub.filter((a) => a.type === 'ATTRIB'), Mo, sub, depth + 1);
+            if (e.sub) walk(e.sub.filter((a) => a.type === 'ATTRIB'), Mo, sub, depth + 1, opt);
           } else if (T === 'HATCH') hatch(e, line, fill, P, sc);
           else if (['VIEWPORT', 'SEQEND', 'ATTDEF', 'VERTEX', 'XLINE', 'RAY'].includes(T)) { /* 描かない */ }
           else skip(T);
         }
       }
-      walk(D.ents, [1, 0, 0, 1, 0, 0], null, 0);
-      return out;
+      // モデル空間
+      const I = [1, 0, 0, 1, 0, 0], owner = (e) => (get(e, 330, '') || '').trim().toUpperCase();
+      const LAY = D.layouts.filter((l) => l.name && l.name.toUpperCase() !== 'MODEL' && l.brec).sort((a, b) => a.tab - b.tab);
+      const paperRecs = new Set(LAY.map((l) => l.brec));
+      const modelEnts = D.ents.filter((e) => !paperRecs.has(owner(e)) && getN(e, 67, 0) !== 1);
+      const model = out; ins = unit; walk(modelEnts, I, null, 0, null);
+      // ペーパー空間（レイアウト）：レイアウトごとに、紙の上の図形（図枠・表題欄など）と、ビューポートから見たモデル空間を描く
+      const byLayer = new Map([...D.layers.values()].map((L) => [L.h, L.name.toUpperCase()]));
+      const lays = [];
+      const paperOf = (L) => {
+        const blk = [...D.blocks.values()].find((b) => b.owner === L.brec);
+        let ents = D.ents.filter((e) => owner(e) === L.brec);
+        if (!ents.length && blk) ents = blk.ents;
+        return ents;
+      };
+      const plan = LAY.length ? LAY.map((L) => ({ name: L.name, tab: L.tab, ents: paperOf(L) }))
+        : (D.ents.some((e) => getN(e, 67, 0) === 1) ? [{ name: 'ペーパー空間', tab: 1, ents: D.ents.filter((e) => getN(e, 67, 0) === 1), r12: true }] : []);
+      for (const P of plan) {
+        if (!P.ents.length) continue;
+        out = mk(); ins = 1;
+        walk(P.ents.filter((e) => e.type !== 'VIEWPORT'), I, null, 0, { paper: true });
+        for (const v of P.ents.filter((e) => e.type === 'VIEWPORT')) {
+          if (P.r12) { skip('R12形式のビューポート'); continue; }
+          const id = getN(v, 69, 0), st = getN(v, 68, 1); if (id === 1 || st === 0) continue;   // 1 は紙全体のビューポート、0 は非表示
+          const w = getN(v, 40, 0), h = getN(v, 41, 0), cx = getN(v, 10, 0), cy = getN(v, 20, 0), vh = getN(v, 45, 0);
+          if (!(w > 0 && h > 0 && vh > 0)) continue;
+          if (getN(v, 51, 0)) { skip('回転したビューポート'); continue; }
+          if (getN(v, 16, 0) || getN(v, 26, 0) || getN(v, 36, 1) !== 1) { skip('3Dの向きのビューポート'); continue; }
+          if (get(v, 340) && (get(v, 340) || '').trim() !== '0') skip('四角以外の切り抜きのビューポート（四角で切り抜く）');
+          const k = h / vh, M = [k, 0, 0, k, cx - k * (getN(v, 12, 0) + getN(v, 17, 0)), cy - k * (getN(v, 22, 0) + getN(v, 27, 0))];
+          const frozen = new Set(v.g.filter(([c]) => c === 341).map(([, x]) => byLayer.get(x.trim().toUpperCase())).filter(Boolean));
+          const clip = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], keep = out;
+          out = mk(); walk(modelEnts, M, null, 0, { frozen });
+          // 文字は切り抜きの中に左下があるものだけ（PDF の文字は切り抜いても文字の一覧には出るため）
+          out.T = out.T.filter((t) => t.x >= clip[0] && t.x <= clip[2] && t.y >= clip[1] && t.y <= clip[3]);
+          keep.vps.push({ clip, m: out, scale: k }); for (const x of out.layersUsed) keep.layersUsed.add(x);
+          out = keep;
+        }
+        lays.push({ name: P.name, m: out });
+      }
+      ins = unit;
+      return { ...model, skipped, unit, layouts: lays };
     }
     // ハッチング：境界（線と円弧・楕円・スプラインの辺、またはポリライン）を求め、塗りつぶしは塗り、模様は平行線を境界で切って描く
     function hatch(e, line, fill, P, sc) {
@@ -398,70 +450,103 @@
     }
     // 旧版・新版（3つ目の版も）で共通の枠と縮尺：すべての範囲を合わせ、長い方の辺が 1500mm 以下になる縮尺（1/1, 1/2, 1/5, 1/10 …）を選ぶ
     const SCALES = [1, 2, 5, 10, 20, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000, 100000];
-    function frame(...ms) {
-      const es = ms.filter(Boolean).map(extents).filter(Boolean);
-      const e = es.length ? [Math.min(...es.map((q) => q[0])), Math.min(...es.map((q) => q[1])), Math.max(...es.map((q) => q[2])), Math.max(...es.map((q) => q[3]))] : [0, 0, 420, 297];
+    const union = (es) => (es.length ? [Math.min(...es.map((q) => q[0])), Math.min(...es.map((q) => q[1])), Math.max(...es.map((q) => q[2])), Math.max(...es.map((q) => q[3]))] : null);
+    const pageExt = (pm) => union([extents(pm), ...(pm.vps || []).map((v) => v.clip)].filter(Boolean));
+    function frameOf(es) {
+      const e = union(es.filter(Boolean)) || [0, 0, 420, 297];
       const E = Math.max(e[2] - e[0], e[3] - e[1], 1);
       const div = SCALES.find((s) => E / s <= 1500) || SCALES[SCALES.length - 1];
       return { x0: e[0], y0: e[1], x1: e[2], y1: e[3], div, margin: 10 };
     }
-    // PDF を書く（1 ページ）
-    function toPdf(m, F) {
+    const frame = (...ms) => frameOf(ms.filter(Boolean).map(extents));   // モデル空間だけ（以前の呼び方）
+    // ページ：モデル空間（図形があれば）と、レイアウト（ペーパー空間）1つにつき1ページ（版5.7）
+    const hasAny = (pm) => pm.L.length || pm.F.length || pm.T.length || (pm.vps && pm.vps.some((v) => v.m.L.length || v.m.F.length || v.m.T.length));
+    function pagesOf(b) {
+      const out = [];
+      if (b.L.length || b.F.length || b.T.length) out.push({ key: 'M', name: 'モデル空間', m: b });
+      for (const L of b.layouts || []) if (hasAny(L.m)) out.push({ key: 'L:' + L.name, name: `レイアウト「${L.name}」`, m: L.m });
+      return out;
+    }
+    // ページごとの枠：同じ名前のページ（モデル空間・同じ名前のレイアウト）は、読んだすべての版を合わせた範囲と同じ縮尺で描く
+    function frames(...bs) {
+      const keys = new Map();
+      for (const b of bs.filter(Boolean)) for (const P of pagesOf(b)) { if (!keys.has(P.key)) keys.set(P.key, []); keys.get(P.key).push(P.key === 'M' ? extents(P.m) : pageExt(P.m)); }
+      const F = {}; for (const [k, es] of keys) F[k] = frameOf(es); return F;
+    }
+    // 1ページ分の描画命令
+    function content(m, F) {
       const k = 72 / 25.4, s = 1 / F.div, M = F.margin;
-      const Wmm = (F.x1 - F.x0) * s + 2 * M, Hmm = (F.y1 - F.y0) * s + 2 * M;
       const X = (x) => ((x - F.x0) * s + M) * k, Y = (y) => ((y - F.y0) * s + M) * k;
       const f = (v) => { const r = Math.round(v * 1000) / 1000; return Object.is(r, -0) ? '0' : String(r); };
       const rgb = (c) => `${f(c[0] / 255)} ${f(c[1] / 255)} ${f(c[2] / 255)}`;
       const C = ['1 J 1 j'];
-      let lastS = '', lastW = -1, lastD = '', lastF = '';
-      for (const f2 of m.F) {
-        const cs = rgb(f2.col) + ' rg'; if (cs !== lastF) { C.push(cs); lastF = cs; }
-        const parts = [];
-        for (const p of f2.paths) { parts.push(`${f(X(p[0]))} ${f(Y(p[1]))} m`); for (let j = 2; j + 1 < p.length; j += 2) parts.push(`${f(X(p[j]))} ${f(Y(p[j + 1]))} l`); parts.push('h'); }
-        C.push(parts.join('\n') + '\nf*');
+      const draw = (m) => {
+        let lastS = '', lastW = -1, lastD = '', lastF = '';
+        for (const f2 of m.F) {
+          const cs = rgb(f2.col) + ' rg'; if (cs !== lastF) { C.push(cs); lastF = cs; }
+          const parts = [];
+          for (const p of f2.paths) { parts.push(`${f(X(p[0]))} ${f(Y(p[1]))} m`); for (let j = 2; j + 1 < p.length; j += 2) parts.push(`${f(X(p[j]))} ${f(Y(p[j + 1]))} l`); parts.push('h'); }
+          C.push(parts.join('\n') + '\nf*');
+        }
+        for (const l of m.L) {
+          const cs = rgb(l.col) + ' RG'; if (cs !== lastS) { C.push(cs); lastS = cs; }
+          const w = Math.max(0.05, l.lw) * k; if (w !== lastW) { C.push(f(w) + ' w'); lastW = w; }
+          let ds = '[] 0 d';
+          if (l.dash) { const a = l.dash.map((v) => Math.max(0.2, v * s) * k); if (a.reduce((x, y) => x + y, 0) > 0.5 * k && a.length % 2 === 0) ds = `[${a.map(f).join(' ')}] 0 d`; }
+          if (ds !== lastD) { C.push(ds); lastD = ds; }
+          const p = l.pts, parts = [`${f(X(p[0]))} ${f(Y(p[1]))} m`];
+          if (p.length === 2) parts.push(`${f(X(p[0]) + 0.01)} ${f(Y(p[1]))} l`);
+          for (let j = 2; j + 1 < p.length; j += 2) parts.push(`${f(X(p[j]))} ${f(Y(p[j + 1]))} l`);
+          C.push(parts.join(' ') + ' S');
+        }
+        for (const t of m.T) {
+          const hex = [...t.s].map((ch) => { const c = ch.codePointAt(0); if (c > 0xFFFF) return '3013'; return c.toString(16).padStart(4, '0'); }).join('');
+          const sz = t.h * s * k, cr = Math.cos(t.rot), sr = Math.sin(t.rot);
+          C.push(`BT ${rgb(t.col)} rg /F1 1 Tf ${f(cr * sz * t.wf)} ${f(sr * sz * t.wf)} ${f(-sr * sz)} ${f(cr * sz)} ${f(X(t.x))} ${f(Y(t.y))} Tm <${hex}> Tj ET`);
+        }
+      };
+      // ビューポートの中のモデル空間は、ビューポートの四角で切り抜いて描く
+      for (const v of m.vps || []) {
+        const c = v.clip;
+        C.push(`q ${f(X(c[0]))} ${f(Y(c[1]))} ${f((c[2] - c[0]) * s * k)} ${f((c[3] - c[1]) * s * k)} re W n`);
+        draw(v.m); C.push('Q');
       }
-      for (const l of m.L) {
-        const cs = rgb(l.col) + ' RG'; if (cs !== lastS) { C.push(cs); lastS = cs; }
-        const w = Math.max(0.05, l.lw) * k; if (w !== lastW) { C.push(f(w) + ' w'); lastW = w; }
-        let ds = '[] 0 d';
-        if (l.dash) { const a = l.dash.map((v) => Math.max(0.2, v * s) * k); if (a.reduce((x, y) => x + y, 0) > 0.5 * k && a.length % 2 === 0) ds = `[${a.map(f).join(' ')}] 0 d`; }
-        if (ds !== lastD) { C.push(ds); lastD = ds; }
-        const p = l.pts, parts = [`${f(X(p[0]))} ${f(Y(p[1]))} m`];
-        if (p.length === 2) parts.push(`${f(X(p[0]) + 0.01)} ${f(Y(p[1]))} l`);
-        for (let j = 2; j + 1 < p.length; j += 2) parts.push(`${f(X(p[j]))} ${f(Y(p[j + 1]))} l`);
-        C.push(parts.join(' ') + ' S');
-      }
-      for (const t of m.T) {
-        const hex = [...t.s].map((ch) => { const c = ch.codePointAt(0); if (c > 0xFFFF) return '3013'; return c.toString(16).padStart(4, '0'); }).join('');
-        const sz = t.h * s * k, cr = Math.cos(t.rot), sr = Math.sin(t.rot);
-        C.push(`BT ${rgb(t.col)} rg /F1 1 Tf ${f(cr * sz * t.wf)} ${f(sr * sz * t.wf)} ${f(-sr * sz)} ${f(cr * sz)} ${f(X(t.x))} ${f(Y(t.y))} Tm <${hex}> Tj ET`);
-        lastF = '';
-      }
-      const content = C.join('\n');
-      const enc = new TextEncoder(), objs = [];
+      draw(m);
+      return C.join('\n');
+    }
+    // PDF を書く（ページは pagesOf の順）。names：ページの名前（モデル空間・レイアウト「…」）
+    function toPdf(b, FR) {
+      if (!FR || FR.x0 !== undefined) FR = { M: FR || frame(b) };   // 1つの枠を渡したとき（以前の呼び方）
+      const P = pagesOf(b).filter((q) => FR[q.key]);
+      if (!P.length) P.push({ key: 'M', name: 'モデル空間', m: b });
+      const k = 72 / 25.4, enc = new TextEncoder(), f = (v) => String(Math.round(v * 1000) / 1000);
+      const n = P.length, FONT = 3, objs = [];   // 1 カタログ 2 ページの束 3〜5 フォント、6〜 ページと中身
       objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
-      objs[2] = '<< /Type /Pages /Kids [3 0 R] /Count 1 >>';
-      objs[3] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(Wmm * k)} ${f(Hmm * k)}] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>`;
-      const cb = enc.encode(content);
-      objs[4] = null;
-      objs[5] = '<< /Type /Font /Subtype /Type0 /BaseFont /MS-Gothic /Encoding /UniJIS-UTF16-H /DescendantFonts [6 0 R] >>';
-      objs[6] = '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /MS-Gothic /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /FontDescriptor 7 0 R /DW 1000 /W [1 95 500 231 632 500] >>';
-      objs[7] = '<< /Type /FontDescriptor /FontName /MS-Gothic /Flags 4 /FontBBox [0 -141 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -141 /CapHeight 700 /StemV 80 >>';
+      objs[2] = `<< /Type /Pages /Kids [${P.map((_, i) => `${6 + 2 * i} 0 R`).join(' ')}] /Count ${n} >>`;
+      objs[3] = '<< /Type /Font /Subtype /Type0 /BaseFont /MS-Gothic /Encoding /UniJIS-UTF16-H /DescendantFonts [4 0 R] >>';
+      objs[4] = '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /MS-Gothic /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /FontDescriptor 5 0 R /DW 1000 /W [1 95 500 231 632 500] >>';
+      objs[5] = '<< /Type /FontDescriptor /FontName /MS-Gothic /Flags 4 /FontBBox [0 -141 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -141 /CapHeight 700 /StemV 80 >>';
+      const streams = {};
+      P.forEach((q, i) => {
+        const F = FR[q.key] || frame(q.m), s = 1 / F.div, Wmm = (F.x1 - F.x0) * s + 2 * F.margin, Hmm = (F.y1 - F.y0) * s + 2 * F.margin;
+        objs[6 + 2 * i] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(Wmm * k)} ${f(Hmm * k)}] /Resources << /Font << /F1 ${FONT} 0 R >> >> /Contents ${7 + 2 * i} 0 R >>`;
+        objs[7 + 2 * i] = null; streams[7 + 2 * i] = enc.encode(content(q.m, F));
+      });
       const parts = [], off = [];
       let len = 0; const push = (u) => { parts.push(u); len += u.length; };
       push(enc.encode('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n'));
-      for (let n = 1; n < objs.length; n++) {
-        off[n] = len;
-        if (n === 4) { push(enc.encode(`4 0 obj\n<< /Length ${cb.length} >>\nstream\n`)); push(cb); push(enc.encode('\nendstream\nendobj\n')); }
-        else push(enc.encode(`${n} 0 obj\n${objs[n]}\nendobj\n`));
+      for (let o = 1; o < objs.length; o++) {
+        off[o] = len;
+        if (streams[o]) { push(enc.encode(`${o} 0 obj\n<< /Length ${streams[o].length} >>\nstream\n`)); push(streams[o]); push(enc.encode('\nendstream\nendobj\n')); }
+        else push(enc.encode(`${o} 0 obj\n${objs[o]}\nendobj\n`));
       }
       const xref = len;
       let x = `xref\n0 ${objs.length}\n0000000000 65535 f \n`;
-      for (let n = 1; n < objs.length; n++) x += String(off[n]).padStart(10, '0') + ' 00000 n \n';
+      for (let o = 1; o < objs.length; o++) x += String(off[o]).padStart(10, '0') + ' 00000 n \n';
       x += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
       push(enc.encode(x));
       const out = new Uint8Array(len); let o = 0; for (const u of parts) { out.set(u, o); o += u.length; }
-      return { bytes: out, wmm: Wmm, hmm: Hmm };
+      return { bytes: out, names: P.map((q) => q.name), keys: P.map((q) => q.key) };
     }
     // ページの mm（左上が原点）→ 図面の座標（DXF の単位）。結果の位置を CAD の座標で示すため
     const toDwg = (F, unit, xmm, ymm) => {
@@ -469,23 +554,32 @@
       return [((xmm - F.margin) * F.div + F.x0) / unit, ((Hmm - ymm - F.margin) * F.div + F.y0) / unit];
     };
     // どのレイヤの図形がそこにあるか：描き直した紙の mm（左上が原点）で 2mm の格子に、図形のレイヤを入れておく
-    function layerIndex(m, F) {
-      const s = 1 / F.div, Hmm = (F.y1 - F.y0) * s + 2 * F.margin, G = 2, grid = new Map();
-      const put = (x, y, lay) => { const px = (x - F.x0) * s + F.margin, py = Hmm - ((y - F.y0) * s + F.margin), k = Math.floor(px / G) * 100003 + Math.floor(py / G); let v = grid.get(k); if (!v) grid.set(k, v = new Set()); v.add(lay); };
+    // pageNo：toPdf のページの番号（1〜）。ビューポートの中は切り抜きの中だけを入れる
+    function layerIndex(b, FR, pageNo) {
+      if (!FR || FR.x0 !== undefined) FR = { M: FR || frame(b) };
+      const P = pagesOf(b).filter((q) => FR[q.key])[(pageNo || 1) - 1]; if (!P) return () => new Set();
+      const F = FR[P.key], s = 1 / F.div, Hmm = (F.y1 - F.y0) * s + 2 * F.margin, G = 2, grid = new Map();
+      let clip = null;
+      const put = (x, y, lay) => { if (clip && (x < clip[0] || x > clip[2] || y < clip[1] || y > clip[3])) return; const px = (x - F.x0) * s + F.margin, py = Hmm - ((y - F.y0) * s + F.margin), k = Math.floor(px / G) * 100003 + Math.floor(py / G); let v = grid.get(k); if (!v) grid.set(k, v = new Set()); v.add(lay); };
       const along = (p, lay) => {
         for (let j = 0; j + 1 < p.length; j += 2) {
           put(p[j], p[j + 1], lay);
           if (j + 3 < p.length) { const L = Math.hypot(p[j + 2] - p[j], p[j + 3] - p[j + 1]) * s, n = Math.min(4000, Math.floor(L / 1)); for (let q = 1; q < n; q++) put(p[j] + (p[j + 2] - p[j]) * q / n, p[j + 1] + (p[j + 3] - p[j + 1]) * q / n, lay); }
         }
       };
-      for (const l of m.L) along(l.pts, l.layer);
-      for (const f of m.F) for (const p of f.paths) along(p, f.layer);
-      for (const t of m.T) { const w = textW(t.s, t.h, t.wf); along([t.x, t.y, t.x + w * Math.cos(t.rot), t.y + w * Math.sin(t.rot)], t.layer); }
-      return (b) => {
+      const addAll = (m) => {
+        for (const l of m.L) along(l.pts, l.layer);
+        for (const f of m.F) for (const p of f.paths) along(p, f.layer);
+        for (const t of m.T) { const w = textW(t.s, t.h, t.wf); along([t.x, t.y, t.x + w * Math.cos(t.rot), t.y + w * Math.sin(t.rot)], t.layer); }
+      };
+      addAll(P.m);
+      for (const v of P.m.vps || []) { clip = v.clip; addAll(v.m); clip = null; }
+      return (bx) => {
         const out = new Set();
-        for (let gx = Math.floor(b[0] / G); gx <= Math.floor(b[2] / G); gx++) for (let gy = Math.floor(b[1] / G); gy <= Math.floor(b[3] / G); gy++) { const v = grid.get(gx * 100003 + gy); if (v) for (const x of v) out.add(x); }
+        for (let gx = Math.floor(bx[0] / G); gx <= Math.floor(bx[2] / G); gx++) for (let gy = Math.floor(bx[1] / G); gy <= Math.floor(bx[3] / G); gy++) { const v = grid.get(gx * 100003 + gy); if (v) for (const x of v) out.add(x); }
         return out;
       };
     }
-    return { sniff, parse, build, frame, toPdf, toDwg, extents, layerIndex };
+    return { sniff, parse, build, frame, frames, pagesOf, toPdf, toDwg, extents, layerIndex };
+
   })();

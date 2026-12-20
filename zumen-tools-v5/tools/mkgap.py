@@ -11,7 +11,7 @@ LD = lambda n: json.load(open(os.path.join(DATA, n), encoding='utf-8')) if DATA 
 wb = Workbook()
 thin = Side(style='thin', color='BBBBBB'); B = Border(left=thin, right=thin, top=thin, bottom=thin)
 HF = PatternFill('solid', fgColor='1F4E79'); HFont = Font(bold=True, color='FFFFFF')
-FILL = {'不足': PatternFill('solid', fgColor='FCE4D6'), '版5.2で対応': PatternFill('solid', fgColor='E2EFDA'), '版5.4で対応': PatternFill('solid', fgColor='A9D08E'), '版5.5で一部対応': PatternFill('solid', fgColor='FFE699'), '版5.6で対応（3つまで）': PatternFill('solid', fgColor='8FD19E'), '版5.4で改善': PatternFill('solid', fgColor='FFF2CC'), '版5.3で対応': PatternFill('solid', fgColor='C6EFCE'), '同等': None, '強み': PatternFill('solid', fgColor='DDEBF7')}
+FILL = {'不足': PatternFill('solid', fgColor='FCE4D6'), '版5.2で対応': PatternFill('solid', fgColor='E2EFDA'), '版5.4で対応': PatternFill('solid', fgColor='A9D08E'), '版5.5で一部対応': PatternFill('solid', fgColor='FFE699'), '版5.6で対応（3つまで）': PatternFill('solid', fgColor='8FD19E'), '版5.7で一部対応': PatternFill('solid', fgColor='FFE699'), '版5.4で改善': PatternFill('solid', fgColor='FFF2CC'), '版5.3で対応': PatternFill('solid', fgColor='C6EFCE'), '同等': None, '強み': PatternFill('solid', fgColor='DDEBF7')}
 
 def sheet(ws, head, rows, widths, judge_col=None):
     ws.append(head)
@@ -30,7 +30,7 @@ def sheet(ws, head, rows, widths, judge_col=None):
 
 # ---------- 1. ギャップ表 ----------
 ws = wb.active; ws.title = 'ギャップ表'
-head = ['観点', '項目', 'Bluebeam Revu（Compare Documents / Overlay Pages）', 'Adobe Acrobat（PDFを比較）', 'AutoCAD（DWG比較）', '図面差分チェッカー 版5.6', '判定', '差を埋める案・備考']
+head = ['観点', '項目', 'Bluebeam Revu（Compare Documents / Overlay Pages）', 'Adobe Acrobat（PDFを比較）', 'AutoCAD（DWG比較）', '図面差分チェッカー 版5.7', '判定', '差を埋める案・備考']
 G = [
  ['検出精度', '線・図形の追加と削除', '○ 差分を雲マークで囲む（Compare Documents）', '○ 図形・画像の違いを検出', '○ 図形（オブジェクト）単位で検出', '○ 図形の線を0.1mm以下の間隔の点にして比較。ダミー26組で全検出', '同等', ''],
  ['検出精度', '色だけの変更', '要確認', '要確認（書式の変更は主に文字向け）', '要確認（プロパティ変更の扱い）', '○「色変更」として別の種類で表示（版5.0から）', '強み', '公開情報では他社の扱いを確認できず'],
@@ -46,7 +46,7 @@ G = [
  ['対応形式', 'PDF図面', '○', '○', '× DWG同士のみ', '○', '同等', ''],
  ['対応形式', 'DXF（CADデータそのもの）', '× PDFにして比較', '× PDFにして比較', '○ DWG比較（モデル空間）', '△ 版5.5でDXFに対応（モデル空間を図面に描き直して比べる。レイヤの色・線種・太さ・ブロック・文字・ハッチ・寸法も）', '版5.5で一部対応', 'ダミーDXF 24組で全検出・誤検出0（「DXFの検証」シート）。実図面のDXFでは未確認'],
  ['対応形式', 'DWGの直接読み込み', '× PDFにして比較', '× PDFにして比較', '○ DWGのみ', '× 読めない。当面は「CADでDXFに保存し直してから使う」運用（2026-12-20 承認）。DWGを選ぶと手順を案内', '不足', '閉じずに残す。業務で使えると確かめられた無料の直接の読み込み手段は、まだ無い（「DXF・DWGでできること」シート）'],
- ['対応形式', 'ペーパー空間（レイアウト）の比較', '－ PDFにした結果を比較', '－ PDFにした結果を比較', '要確認', '× 読まない（モデル空間だけ）。読まなかった図形は種類と件数を画面に出す', '不足', '実図面ではレイアウトに表題欄・注記を置くことが多く、見落としの危険がある。閉じずに残す'],
+ ['対応形式', 'ペーパー空間（レイアウト）の比較', '－ PDFにした結果を比較', '－ PDFにした結果を比較', '要確認', '△ 版5.7でDXFのレイアウトを1枚ずつのページとして比べる（図枠・表題欄＋ビューポートの中のモデル空間を縮尺どおりに切り抜き、ビューポートで凍結したレイヤも反映）。回転・3Dの向きのビューポートとR12形式のビューポートは描かず、種類と件数を画面に出す', '版5.7で一部対応', '閉じずに残す。ダミー12組で全検出・誤検出0（「ペーパー空間の検証」シート）だが、実図面のレイアウトでは未確認。印刷の設定（用紙・ペン設定）は使わない'],
  ['対応形式', 'Word・Excel・PowerPoint', '× PDFにして比較（要確認）', '要確認（PDFにしてから比較が基本）', '×', '○ そのまま比較（版5.0から）。PowerPointは目安の絵', '強み', '旧形式（.doc/.xls/.ppt）は保存し直しが必要'],
  ['対応形式', '3つ以上のファイルを重ねる', '○ Overlay Pagesは2つ以上を色分けで重ねる', '× 2つまで（要確認）', '× 2つまで', '△ 版5.6で3つまで。1回目・2回目の改訂を切り替えて見る＋どの版に線があるかで7色に分けた重ね図、2回とも変わった所の一覧', '版5.6で対応（3つまで）', 'ダミー8組（PDF7・DXF1）で全検出・誤検出0、重ね図の色も正しい（「3版の重ね合わせの検証」シート）。4つ以上は不可。実図面では未確認'],
  ['処理速度', '速さ', '公開の数値なし（要確認）', '公開の数値なし（要確認）', '公開の数値なし（要確認）', 'A3のダミーで約4〜6秒。A1に2万本の重い図面は、3回の中央値で版5.3の81.1秒→版5.4の32.6秒（約6割短縮）。全体が0.1mmずれた最も遅い場合は89.6秒→73.2秒（約2割短縮）（「速さの測定（版5.4）」シート。試験環境で計測、実ブラウザは未確認）', '版5.4で改善', '他社の公開の数値が無く、比べられないため未完了のまま。変わっていない線の並びを先に見分ける方法なので、全体がずれた図面では短縮の幅が小さい'],
@@ -161,7 +161,7 @@ if MJ:
     sheet(ws8, MJ['head'], MJ['rows'], [12, 40, 14, 10, 12, 10, 12, 10, 46, 40, 12])
 ALLJ = LD('all.json')
 if ALLJ:
-    ws9 = wb.create_sheet('全組の再確認（版5.6）')
+    ws9 = wb.create_sheet('全組の再確認（版5.7）')
     sheet(ws9, ['組', 'ダミー', '検証の内容', '正解の変更', '検出', '誤検出', '範囲外の検出', '比較時間（秒）'], ALLJ, [14, 16, 50, 10, 8, 8, 12, 12])
     ws9.append(['合計', f'{len(ALLJ)}組', '', sum(r[3] for r in ALLJ), sum(r[4] for r in ALLJ), sum(r[5] for r in ALLJ), sum(r[6] or 0 for r in ALLJ), ''])
     for c in ws9[ws9.max_row]: c.font = Font(bold=True); c.border = B
@@ -169,6 +169,12 @@ M2 = LD('manual2.json')
 if M2:
     wsm = wb.create_sheet('手動位置合わせ（自動で合わない組）')
     sheet(wsm, M2['head'], M2['rows'], [12, 40, 30, 10, 12, 10, 26, 12, 10, 46, 40, 12])
+PSJ = LD('paper.json')
+if PSJ:
+    wsp = wb.create_sheet('ペーパー空間の検証')
+    sheet(wsp, ['ダミー', '検証の内容', '正解の変更', '検出', '誤検出', '比較時間（秒）', '表示（文字の変更など）'], PSJ, [14, 60, 10, 8, 8, 12, 50])
+    wsp.append(['合計', f'{len(PSJ)}組', sum(r[2] for r in PSJ), sum(r[3] for r in PSJ), sum(r[4] for r in PSJ), '', ''])
+    for c in wsp[wsp.max_row]: c.font = Font(bold=True); c.border = B
 T3 = LD('three.json')
 if T3:
     wst = wb.create_sheet('3版の重ね合わせの検証')
@@ -190,7 +196,11 @@ CAN = [
  ['DXF', '非表示・凍結のレイヤ', '○ 描かない', 'レイヤを非表示にすると、その図形は削除として出る'],
  ['DXF', '文字コード', '○ UTF-8（AutoCAD 2007以降）と Shift_JIS（それより前の日本語）', 'ほかの言語の古い形式も $DWGCODEPAGE で判断'],
  ['DXF', 'メートル単位などの大きな図面', '○ 長い辺1500mm以下に縮めて描く（1/2〜1/100000）', '結果の位置は描き直した紙の上の mm'],
- ['DXF', 'ペーパー空間（レイアウト）', '× 読まない', 'モデル空間だけを比べる。実図面では表題欄・注記をレイアウトに置くことが多く、ギャップとして残す'],
+ ['DXF', 'ペーパー空間（レイアウト）', '○ 版5.7で読む', 'レイアウト1つにつき1ページ。紙の上の図形と、ビューポートから見たモデル空間（縮尺どおり・四角で切り抜き・ビューポートで凍結したレイヤは描かない）'],
+ ['DXF', '回転したビューポート・3Dの向きのビューポート', '× 描かない', '種類と件数を画面に出す（その部分の変更は見つけられない）'],
+ ['DXF', 'AutoCAD R12 形式のペーパー空間', '△ 紙の上の図形だけ', 'R12 形式のビューポートは読まない'],
+ ['DXF', '四角以外の切り抜きのビューポート', '△ 四角で切り抜く', '切り抜きの形が四角でないときは、外側の四角で切り抜く（はみ出した部分も描く）'],
+ ['DXF', '印刷の設定（用紙・ペン設定・印刷範囲）', '× 使わない', '図形のある範囲で描く。ペン設定で色を変えて印刷する図面は、画面の色と印刷の色が違う'],
  ['DXF', '3Dの図形・画像・OLE・多重引出線・バイナリ形式のDXF', '× 読まない', '描かなかった図形は種類と件数を画面に出す。バイナリDXFはテキスト形式で保存し直すよう案内'],
  ['DWG', 'このツールで直接読む', '× 読めない', 'DWGを選ぶと「CADでDXFに保存し直して」と案内する'],
  ['DWG', '図面を作ったCAD（AutoCAD・AutoCAD LT など）でDXFに保存し直す', '○ 無料（今あるCADの機能）', 'いちばん確実。AutoCAD 2007以降のDXF形式がおすすめ'],
