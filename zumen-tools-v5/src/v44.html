@@ -107,6 +107,16 @@ h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: .02em; }
 .drop .tag { font-weight: 700; font-size: 16px; }
 .drop.old .tag { color: var(--removed); }
 .drop.new .tag { color: var(--added); }
+.drop.v3 .tag { color: #0a7a35; }
+.v3row { margin-top: 10px; }
+.v3row .files { grid-template-columns: 1fr 1fr; align-items: center; margin-top: 8px; }
+.v3note { font-size: 13px; color: var(--muted); line-height: 1.6; }
+.stepbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.stepbar button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.stepbar button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.stepbar .both { font-size: 13px; color: var(--muted); }
+#ovCard canvas { width: 100%; height: auto; border: 1px solid var(--border); background: #fff; image-rendering: auto; }
+#ovCard .legend .sw { border: 1px solid rgba(0,0,0,.15); }
 .drop .name { font-size: 13px; color: var(--muted); word-break: break-all; }
 .drop input { display: none; }
 .row { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
@@ -172,7 +182,7 @@ button.ghost[aria-pressed="true"] { border-color: var(--accent); color: var(--ac
 .bar { height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
 .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .progress .msg { font-size: 13px; color: var(--muted); margin-top: 6px; display: flex; gap: 12px; align-items: center; }
-.notice { border-radius: 10px; padding: 10px 14px; margin-top: 12px; font-size: 14px; display: none; }
+.notice { border-radius: 10px; padding: 10px 14px; margin-top: 12px; font-size: 14px; display: none; white-space: pre-line; }
 .notice.on { display: block; }
 .notice.warn { background: var(--warn-bg); color: var(--warn-text); }
 .notice.err { background: var(--err-bg); color: var(--err-text); }
@@ -375,6 +385,17 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
         <input type="file" accept="application/pdf,.pdf,.dxf,.dwg" id="fileNew">
       </label>
     </div>
+    <div class="v3row">
+      <button type="button" class="linkbtn" id="v3Add">＋ 3つ目の版を足して、2回分の改訂をまとめて見る（3版の重ね合わせ）</button>
+      <div class="files" id="v3Box" hidden>
+        <label class="drop v3" id="dropV3">
+          <span class="tag">3つ目の版（新版のさらに後）</span>
+          <span class="name" id="nameV3">クリックして選択、またはここにドロップ</span>
+          <input type="file" accept="application/pdf,.pdf,.dxf,.dwg" id="fileV3">
+        </label>
+        <div class="v3note">「旧版→新版」（1回目の改訂）と「新版→3つ目の版」（2回目の改訂）を続けて比べます。結果では2つの改訂を切り替えて見られ、3つの版を色分けして重ねた図も出ます。<br><button type="button" class="linkbtn" id="v3Remove">3つ目の版をやめる</button></div>
+      </div>
+    </div>
     <div class="hist" id="hist"></div>
   </section>
 
@@ -520,6 +541,7 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
   </section>
 
   <section class="card" id="result">
+    <div class="stepbar" id="stepBar" hidden></div>
     <div class="pagesbar" id="pagesBar"></div>
     <div class="summary" id="summary"></div>
     <div class="legend" style="margin-bottom:12px">
@@ -595,6 +617,17 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
       </div>
       <div class="dview" id="dView"><canvas id="dCanvas"></canvas></div>
     </div>
+  </section>
+
+  <section class="card" id="ovCard" hidden>
+    <p class="step-title">3つの版の重ね図</p>
+    <div class="row" style="margin-bottom:8px">
+      <label class="field" id="ovPageWrap">ページ（旧版の番号）<select id="ovPage"></select></label>
+      <button class="ghost" id="ovSave">重ね図を保存（PNG）</button>
+      <span class="howto" id="ovMsg"></span>
+    </div>
+    <div class="legend" id="ovLegend" style="margin-bottom:8px"></div>
+    <div id="ovWrap" style="overflow:auto;max-height:80vh" title="クリックで原寸と全体を切り替え"><canvas id="ovCv" width="10" height="10" style="cursor:zoom-in"></canvas></div>
   </section>
 </main>
 
@@ -1317,7 +1350,7 @@ function findRegions(removed, added, w, h, p, recolor) {
   const MM = 25.4;
   const FILL_STEP = 72 / MM;          // 塗りの中を調べる格子の間隔 [pt]（1mm）
 
-  const state = { old: null, neu: null, oldName: '', newName: '', pageCount: 0, info: null, pairs: null,
+  const state = { old: null, neu: null, v3: null, slot: {}, three: null, oldName: '', newName: '', v3Name: '', pageCount: 0, info: null, pairs: null,
     result: null, zoom: 1, busy: false, cancel: false, detailIdx: -1, dmode: 'diff', dzoom: false, dimgs: null };
 
   // ---------- ファイル選択 ----------
@@ -1332,11 +1365,11 @@ function findRegions(removed, added, w, h, p, recolor) {
     });
   }
   async function loadPdf(file, key, nameId, drop) {
-    hideNotices();
+    hideNotices(); resetThree();
     try {
       // 元のファイルは PDF 出力と保存用に残す（pdf.js に渡した方は使えなくなる）
       const bytes = new Uint8Array(await file.arrayBuffer()), kd = DXF.sniff(bytes, file.name);
-      if (kd === 'dwg') { showErr(`「${file.name}」はDWG（AutoCADの図面データ）です。DWGはこのツールでは直接読めません。図面を作ったCADで「名前を付けて保存」から形式に「DXF」を選んで保存し直し、そのDXFを選んでください（AutoCAD 2007以降の形式のDXFなら日本語の文字も確実に読めます）。`); return; }
+      if (kd === 'dwg') { showErr(`「${file.name}」はDWG（AutoCADの図面データ）なので、このツールでは直接読めません。次の手順でDXFにしてから選んでください。\n① 図面を作ったCAD（AutoCAD・AutoCAD LT など）で、このDWGを開く\n② 「名前を付けて保存」で、ファイルの種類に「AutoCAD 2018 DXF（*.dxf）」などのDXFを選んで保存する（2007以降の形式なら日本語の文字も確実に読めます）\n③ 保存したDXFを、ここで選び直す\n図面の中身は変わりません。旧版・新版の両方をDXFにすると、同じ縮尺で重ねて比べられます。`); return; }
       if (kd === 'dxf') { await loadDxf(bytes, key, file.name, nameId, drop); refreshPages(); return; }
       state.dxf[key] = null;
       await openDocBytes(bytes, key, file.name, nameId, drop);
@@ -1346,8 +1379,8 @@ function findRegions(removed, added, w, h, p, recolor) {
     }
   }
   // DXF（版5.5）：読んで図面のPDFに描き直す。もう片方も DXF なら、2つを合わせた枠・同じ縮尺で両方を描き直す
-  state.dxf = { old: null, neu: null };
-  const dxfLayers = (k) => { const X = state.dxf[k]; if (!X.lay || X.layF !== X.F) { X.lay = DXF.layerIndex(X.m, X.F); X.layF = X.F; } return X.lay; };
+  state.dxf = { old: null, neu: null, v3: null };
+  const dxfLayers = (X) => { if (!X.lay || X.layF !== X.F) { X.lay = DXF.layerIndex(X.m, X.F); X.layF = X.F; } return X.lay; };
   async function loadDxf(bytes, key, name, nameId, drop) {
     const fail = (m) => { const e = new Error(m); e.dxf = true; return e; };
     let D, m;
@@ -1355,10 +1388,11 @@ function findRegions(removed, added, w, h, p, recolor) {
     catch (e) { throw fail(e && e.message === 'binary' ? `「${name}」はバイナリ形式のDXFです。CADでテキスト形式（ASCII）のDXFとして保存し直してください。` : `「${name}」をDXFとして読めませんでした。`); }
     if (!m.L.length && !m.F.length && !m.T.length) throw fail(`「${name}」のモデル空間に、比べられる図形がありませんでした（ペーパー空間だけに描いた図面や、3Dの図形だけの図面は比べられません）。`);
     state.dxf[key] = { m, name, nameId, drop, enc: D.enc, ver: D.ver };
-    const other = key === 'old' ? 'neu' : 'old', both = !!state.dxf[other];
-    const F = DXF.frame(state.dxf.old && state.dxf.old.m, state.dxf.neu && state.dxf.neu.m);
+    const KS = ['old', 'neu', 'v3'].filter((k) => state.dxf[k]);
+    // 読んだ DXF すべて（3つ目の版も）を合わせた枠と縮尺で描く
+    const F = DXF.frame(...KS.map((k) => state.dxf[k].m));
     const sameF = (A, B) => A && B && ['x0', 'y0', 'x1', 'y1', 'div'].every((q) => A[q] === B[q]);
-    for (const k of both ? [key, other] : [key]) {
+    for (const k of [key, ...KS.filter((q) => q !== key)]) {
       const X = state.dxf[k];
       if (k !== key && sameF(X.F, F)) continue;   // もう片方は枠が変わらなければ描き直さない（表示中のページを止めない）
       const pdf = DXF.toPdf(X.m, F); X.F = F;
@@ -1366,9 +1400,9 @@ function findRegions(removed, added, w, h, p, recolor) {
       $(X.nameId).textContent = `${X.name}（DXF：図面に描き直して比べます${F.div > 1 ? `。大きいので 1/${F.div} に縮めます` : ''}）`;
     }
     const notes = [];
-    for (const k of ['old', 'neu']) {
+    for (const k of ['old', 'neu', 'v3']) {
       const X = state.dxf[k]; if (!X || !X.m.skipped.size) continue;
-      notes.push(`${k === 'old' ? '旧版' : '新版'}の「${X.name}」で描かなかった図形：${[...X.m.skipped].map(([t, n]) => `${t} ${n}件`).join('、')}（この部分の変更は見つけられません）`);
+      notes.push(`${{ old: '旧版', neu: '新版', v3: '3つ目の版' }[k]}の「${X.name}」で描かなかった図形：${[...X.m.skipped].map(([t, n]) => `${t} ${n}件`).join('、')}（この部分の変更は見つけられません）`);
     }
     if (notes.length) showWarn(notes.join('\n'));
   }
@@ -1547,6 +1581,7 @@ function findRegions(removed, added, w, h, p, recolor) {
   $('pairInfo').addEventListener('change', (e) => {
     const sel = e.target.closest('select[data-po]'); if (!sel || state.busy) return;
     const no = state.old.numPages, nn = state.neu.numPages, o = +sel.dataset.po, n = +sel.value;
+    if (state.three) resetThree();   // 3つの版の結果は片付ける（ページの組が変わるため）
     const map = new Array(no).fill(0); for (const p of state.pairs) if (p.o) map[p.o - 1] = p.n;
     if (n) for (let i = 0; i < no; i++) if (map[i] === n) map[i] = 0;   // 同じ新版のページは 1 つの旧版にだけ対応させる
     map[o - 1] = n;
@@ -2335,9 +2370,10 @@ function findRegions(removed, added, w, h, p, recolor) {
     if (AR) regions = clampRegions(regions, D, AR);
     regions = orderRegions(regions, dw, dh, D);
     // DXF（版5.5）：変更箇所にある図形のレイヤ名（旧版・新版の両方から）
-    if (state.dxf && state.dxf.old && state.dxf.neu && state.dxf.old.F && pageNo === 1) {
+    const DV = state.dxfView || state.dxf;
+    if (DV && DV.old && DV.neu && DV.old.F && pageNo === 1) {
       try {
-        const lo = dxfLayers('old'), ln = dxfLayers('neu'), f = MM / D;
+        const lo = dxfLayers(DV.old), ln = dxfLayers(DV.neu), f = MM / D;
         for (const g of regions) {
           const b = [g.x * f - 0.5, g.y * f - 0.5, (g.x + g.w) * f + 0.5, (g.y + g.h) * f + 0.5], st = new Set([...lo(b), ...ln(b)]);
           if (st.size) g.layers = [...st].slice(0, 4).concat(st.size > 4 ? [`ほか${st.size - 4}`] : []);
@@ -2479,7 +2515,7 @@ function findRegions(removed, added, w, h, p, recolor) {
       }
       if (!shown) { const first = [...state.results.values()].find((r) => !r.error); if (first) await showPage(first.page); }
       renderPagesBar(); setNavDisabled(false);
-      if (!state.cancel && state.results.size) saveHistory().catch((e) => console.error(e));
+      if (!state.cancel && state.results.size && !state.threeLabel) saveHistory().catch((e) => console.error(e));
       if (releaseLock) releaseLock();
       document.title = document.hidden ? `✅ 比較完了 - ${TITLE}` : TITLE;
       if (state.wentHidden && !state.cancel) {
@@ -4087,12 +4123,14 @@ function findRegions(removed, added, w, h, p, recolor) {
     }).promise;
     if (state[key]) state[key].destroy();
     state[key] = doc;
-    state[key === 'old' ? 'oldName' : 'newName'] = name;
+    state[{ old: 'oldName', neu: 'newName', v3: 'v3Name' }[key]] = name;
+    state.slot[key] = { key, doc, bytes: state[key + 'Bytes'], name };
     $(nameId).textContent = `${name}（${doc.numPages}ページ）`;
     drop.classList.add('ready');
   }
   async function openHistory(id) {
     if (state.busy) return;
+    resetThree();
     hideNotices(); closeDetail();
     setProgress('前回の比較を開いています…', 30);
     try {
@@ -4145,15 +4183,166 @@ function findRegions(removed, added, w, h, p, recolor) {
   $('prevPage').onclick = () => gotoPage(stepPage(-1));
   $('nextPage').onclick = () => gotoPage(stepPage(1));
   $('run').onclick = () => {
+    if (state.slot.v3 && !$('v3Box').hidden) { runThree(); return; }
+    resetThree();
     const v = $('page').value;
     run(v === 'all' ? Array.from({ length: state.pageCount }, (_, i) => i + 1) : [+v || 1]);
+  };
+
+  // ---------- 3つの版の重ね合わせ（版5.6） ----------
+  // 旧版→新版（1回目の改訂）と新版→3つ目の版（2回目の改訂）を、今までの比較で続けて調べる。
+  // 結果は改訂ごとに切り替えて見る（一覧・拡大・CSV・レポート・雲マークPDFはどれも、見ている改訂のもの）。
+  // 重ね図：旧版の座標に新版・3つ目の版を合わせて重ね、線が「どの版にあるか」で色を分ける
+  const STEP_LABEL = ['1回目の改訂（旧版→新版）', '2回目の改訂（新版→3つ目の版）'];
+  function useDocs(o, n) {
+    state.old = o.doc; state.neu = n.doc; state.oldBytes = o.bytes; state.neuBytes = n.bytes; state.oldName = o.name; state.newName = n.name;
+    state.dxfView = { old: state.dxf[o.key], neu: state.dxf[n.key] };
+    state.info = null; state.infoPage = 0; state.infoNew = null;
+  }
+  function resetThree() {
+    if (!state.three && !state.dxfView) return;
+    state.three = null; $('stepBar').hidden = true; $('stepBar').innerHTML = ''; $('ovCard').hidden = true;
+    if (state.slot.old && state.slot.neu) useDocs(state.slot.old, state.slot.neu);
+    state.dxfView = null;
+  }
+  async function runThree() {
+    if (state.busy || !state.slot.old || !state.slot.neu || !state.slot.v3) return;
+    resetThree(); window.__zdcThree = null;
+    const A = state.slot.old, B = state.slot.neu, C = state.slot.v3, steps = [], notes = [];
+    for (const [i, [o, n]] of [[A, B], [B, C]].entries()) {
+      useDocs(o, n); state.threeLabel = STEP_LABEL[i];
+      await refreshPages();
+      await run(Array.from({ length: state.pageCount }, (_, k) => k + 1));
+      for (const id of ['warn', 'err']) { const e = $(id); if (e.classList.contains('on') && e.textContent.trim()) notes.push([id, `${STEP_LABEL[i]}：${e.textContent.trim()}`]); }
+      if (state.cancel) break;
+      steps.push({ o, n, results: state.results, pairs: state.pairs, runPages: state.runPages });
+    }
+    state.threeLabel = '';
+    if (steps.length < 2) { useDocs(A, B); if (state.slot.old) refreshPages(); return; }
+    state.three = { steps, cur: 0, A, B, C, ov: new Map() };
+    state.three.both = bothChanged();
+    await setStep(0);
+    const w = notes.filter((x) => x[0] === 'warn').map((x) => x[1]), er = notes.filter((x) => x[0] === 'err').map((x) => x[1]);
+    if (w.length) showWarn(w.join(' ')); if (er.length) showErr(er.join(' '));
+    buildOvPages(); $('ovCard').hidden = false; drawOverlay();
+    window.__zdcThree = { counts: steps.map((S) => countRegions(S.results)), both: state.three.both.length };
+  }
+  const countRegions = (R) => [...R.values()].reduce((a, r) => a + (r.regions ? r.regions.length : 0), 0);
+  async function setStep(i) {
+    const T3 = state.three, S = T3.steps[i]; T3.cur = i;
+    closeDetail(); useDocs(S.o, S.n);
+    state.pairs = S.pairs; state.results = S.results; state.runPages = S.runPages; state.result = null;
+    buildPageSelect(); renderPairInfo(); renderPagesBar(); renderStepBar();
+    const all = [...S.results.values()], first = all.find((r) => !r.error && r.regions.length) || all.find((r) => !r.error);
+    if (first) await showPage(first.page); else $('result').classList.add('on');
+  }
+  function renderStepBar() {
+    const T3 = state.three, bar = $('stepBar'); if (!T3) { bar.hidden = true; return; }
+    const S = T3.steps;
+    bar.innerHTML = S.map((st, i) => `<button type="button" id="step${i}" class="${i === T3.cur ? 'on' : ''}">${esc(STEP_LABEL[i])}：${countRegions(st.results)} か所</button>`).join('')
+      + `<span class="both">2回とも変わった所：${T3.both.length} か所${T3.both.length ? `（${T3.both.slice(0, 6).map((b) => `1回目 No.${b.a}＝2回目 No.${b.b}`).join('、')}${T3.both.length > 6 ? ' ほか' : ''}）` : ''}。いま見ているのは「${esc(STEP_LABEL[T3.cur])}」：赤＝${T3.cur ? '新版' : '旧版'}にだけある線、青＝${T3.cur ? '3つ目の版' : '新版'}にだけある線です。</span>`;
+    bar.hidden = false;
+    S.forEach((st, i) => { $('step' + i).onclick = () => { if (!state.busy && state.three && state.three.cur !== i) setStep(i); }; });
+  }
+  // 旧版のページ k（1回目の組の番号）に対応する、新版・3つ目の版のページと変換（pt）
+  function chainOf(k) {
+    const [S1, S2] = state.three.steps, p1 = S1.pairs[k - 1]; if (!p1 || !p1.o || !p1.n) return null;
+    const r1 = S1.results.get(k); if (!r1 || r1.error) return null;
+    const k2 = S2.pairs.findIndex((p) => p.o === p1.n) + 1; if (!k2) return null;
+    const p2 = S2.pairs[k2 - 1], r2 = S2.results.get(k2); if (!p2.n || !r2 || r2.error) return null;
+    return { k, k2, pa: p1.o, pb: p1.n, pc: p2.n, r1, r2, Tab: r1.Tpt, Tbc: r2.Tpt };
+  }
+  const trM = (T) => (T && !T.identity ? makeTr(T, 0, 0) : [1, 0, 0, 1, 0, 0]);
+  const apM = (M, x, y) => [M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]];
+  // 2回とも変わった所：2回目の変更箇所を旧版の座標に移し、1回目の変更箇所と 1mm 以内で重なるもの
+  function bothChanged() {
+    const out = [], [S1] = state.three.steps, pad = 72 / 25.4;
+    for (let k = 1; k <= S1.pairs.length; k++) {
+      const c = chainOf(k); if (!c) continue;
+      const M = trM(c.Tab), f1 = 72 / c.r1.D, f2 = 72 / c.r2.D;
+      const A1 = c.r1.regions.map((g) => [g.x * f1, g.y * f1, (g.x + g.w) * f1, (g.y + g.h) * f1]);
+      c.r2.regions.forEach((g, j) => {
+        const P = [[g.x, g.y], [g.x + g.w, g.y], [g.x, g.y + g.h], [g.x + g.w, g.y + g.h]].map(([x, y]) => apM(M, x * f2, y * f2));
+        const b = [Math.min(...P.map((q) => q[0])), Math.min(...P.map((q) => q[1])), Math.max(...P.map((q) => q[0])), Math.max(...P.map((q) => q[1]))];
+        A1.forEach((a, i) => { if (a[0] - pad <= b[2] && b[0] - pad <= a[2] && a[1] - pad <= b[3] && b[1] - pad <= a[3]) out.push({ k, a: i + 1, b: j + 1 }); });
+      });
+    }
+    return out;
+  }
+  // 色分け：どの版に線があるか（a 旧版・b 新版・c 3つ目の版）
+  const OV = [null,
+    { m: 1, rgb: [0, 90, 255], t: '3つ目の版だけ（2回目の改訂で追加）' },
+    { m: 2, rgb: [150, 0, 200], t: '新版だけ（1回目で追加、2回目で削除）' },
+    { m: 3, rgb: [0, 150, 60], t: '新版と3つ目の版（1回目の改訂で追加）' },
+    { m: 4, rgb: [230, 0, 0], t: '旧版だけ（1回目の改訂で削除）' },
+    { m: 5, rgb: [150, 95, 30], t: '旧版と3つ目の版（1回目で削除、2回目で戻した）' },
+    { m: 6, rgb: [245, 140, 0], t: '旧版と新版（2回目の改訂で削除）' },
+    { m: 7, rgb: [110, 110, 110], t: '3つの版すべて（変わっていない）' }];
+  function buildOvPages() {
+    const sel = $('ovPage'); sel.innerHTML = '';
+    const S1 = state.three.steps[0];
+    for (let k = 1; k <= S1.pairs.length; k++) if (chainOf(k)) sel.add(new Option(`旧版 ${S1.pairs[k - 1].o} ページ`, k));
+    $('ovPageWrap').hidden = sel.options.length <= 1;
+    sel.onchange = () => drawOverlay();
+  }
+  async function drawOverlay() {
+    const T3 = state.three; if (!T3) return;
+    const k = +$('ovPage').value || 0, c = k && chainOf(k), cv = $('ovCv');
+    if (!c) { $('ovMsg').textContent = '重ねられるページがありません（3つの版で対応するページが見つかりませんでした）。'; cv.width = cv.height = 1; return; }
+    $('ovMsg').textContent = '重ね図を作っています…';
+    const pa = await T3.A.doc.getPage(c.pa), vp = pa.getViewport({ scale: 1 });
+    const s = Math.min(4, Math.sqrt(9e6 / (vp.width * vp.height)), 6000 / Math.max(vp.width, vp.height)), w = Math.ceil(vp.width * s), h = Math.ceil(vp.height * s);
+    const Mab = trM(c.Tab), Mbc = trM(c.Tbc), Mac = mul(Mab, Mbc);
+    const toT = (M) => (M[0] === 1 && M[1] === 0 && M[4] === 0 && M[5] === 0 ? null : { th: Math.atan2(M[1], M[0]), sc: Math.hypot(M[0], M[1]), tx: M[4] * s, ty: M[5] * s, cx: 0, cy: 0 });
+    const [ra, rb, rc] = await Promise.all([renderRect(T3.A.doc, c.pa, s, 0, 0, w, h), renderRect(T3.B.doc, c.pb, s, 0, 0, w, h, toT(Mab)), renderRect(T3.C.doc, c.pc, s, 0, 0, w, h, toT(Mac))]);
+    const ink = (r) => { const g = grayOf(r.ctx, w, h).gray, m = new Uint8Array(w * h); for (let i = 0; i < m.length; i++) m[i] = g[i] < 190 ? 1 : 0; r.cv.width = 0; return m; };
+    const ma = ink(ra), mb = ink(rb), mc = ink(rc);
+    const dil = (m) => { const o = new Uint8Array(m.length); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!m[i]) continue; for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx >= 0 && xx < w) o[yy * w + xx] = 1; } } } return o; };
+    const da = dil(ma), db = dil(mb), dc = dil(mc);
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d'), img = ctx.createImageData(w, h), D = img.data, cnt = new Array(8).fill(0), cls = new Uint8Array(w * h);
+    for (let i = 0, j = 0; i < w * h; i++, j += 4) {
+      let q = 0; if (ma[i] || mb[i] || mc[i]) q = (da[i] ? 4 : 0) | (db[i] ? 2 : 0) | (dc[i] ? 1 : 0);
+      cls[i] = q; cnt[q]++;
+      const col = q ? OV[q].rgb : [255, 255, 255]; D[j] = col[0]; D[j + 1] = col[1]; D[j + 2] = col[2]; D[j + 3] = 255;
+    }
+    // 変わった線（灰色以外）は細くて見落としやすいので、周りの白い所に 2 画素だけ太らせて描く（判定には使わない）
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const q = cls[y * w + x]; if (!q || q === 7) continue;
+      for (let dy = -2; dy <= 2; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, i = yy * w + xx; if (xx < 0 || xx >= w || cls[i]) continue; const j = i * 4, col = OV[q].rgb; D[j] = col[0]; D[j + 1] = col[1]; D[j + 2] = col[2]; } }
+    }
+    ctx.putImageData(img, 0, 0);
+    T3.ov.set(k, { cls, w, h, s });
+    $('ovLegend').innerHTML = [7, 3, 1, 4, 6, 2, 5].map((q) => `<span><span class="sw" style="background:rgb(${OV[q].rgb.join(',')})"></span>${esc(OV[q].t)}${q !== 7 ? (cnt[q] ? '' : '：なし') : ''}</span>`).join('');
+    const notes = [];
+    if (c.Tab && !c.Tab.identity) notes.push('新版は旧版に合わせて重ねています');
+    if (c.Tbc && !c.Tbc.identity) notes.push('3つ目の版は新版・旧版の順に合わせて重ねています');
+    $('ovMsg').textContent = `旧版 ${c.pa}・新版 ${c.pb}・3つ目の版 ${c.pc} ページを重ねました。${notes.join('。')}${notes.length ? '。' : ''}位置合わせの差（約0.1mm）は同じ線とみなします。`;
+  }
+  // 試験用：旧版の mm の四角の中で、どの色がどれだけあるか
+  window.__zdcOvClass = (k, x, y, wmm, hmm) => {
+    const o = state.three && state.three.ov.get(k); if (!o) return null;
+    const f = o.s * 72 / 25.4, x0 = Math.max(0, Math.floor(x * f)), y0 = Math.max(0, Math.floor(y * f)), x1 = Math.min(o.w, Math.ceil((x + wmm) * f)), y1 = Math.min(o.h, Math.ceil((y + hmm) * f));
+    const n = new Array(8).fill(0); for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) n[o.cls[yy * o.w + xx]]++;
+    return n;
+  };
+  $('ovSave').onclick = () => {
+    const cv = $('ovCv'); if (!state.three || cv.width < 2) return;
+    cv.toBlob((b) => b && download(b, `重ね図_${state.three.A.name.replace(/\.(pdf|dxf)$/i, '')}_${state.three.B.name.replace(/\.(pdf|dxf)$/i, '')}_${state.three.C.name.replace(/\.(pdf|dxf)$/i, '')}.png`), 'image/png');
+  };
+  $('ovCv').onclick = () => { const cv = $('ovCv'), big = cv.style.width === 'auto'; cv.style.width = big ? '' : 'auto'; cv.style.cursor = big ? 'zoom-in' : 'zoom-out'; };
+  $('v3Add').onclick = () => { $('v3Box').hidden = false; $('v3Add').hidden = true; };
+  $('v3Remove').onclick = () => {
+    resetThree(); $('v3Box').hidden = true; $('v3Add').hidden = false;
+    if (state.slot.v3) { state.slot.v3.doc.destroy(); state.slot.v3 = null; state.v3 = null; state.v3Bytes = null; state.dxf.v3 = null; }
+    $('nameV3').textContent = 'クリックして選択、またはここにドロップ'; $('dropV3').classList.remove('ready');
   };
 
   // ---------- 表示ヘルパー ----------
   function setProgress(msg, pct) {
     $('progress').classList.add('on'); $('barFill').style.width = `${pct}%`;
     // 別のタブやアプリを見ている間は、ブラウザが省電力のためこのタブの処理を大きく遅くする
-    $('progMsg').textContent = msg + (document.hidden ? '　※このタブを表示したままにすると速く終わります' : '');
+    $('progMsg').textContent = (state.threeLabel ? `${state.threeLabel}：` : '') + msg + (document.hidden ? '　※このタブを表示したままにすると速く終わります' : '');
     if (state.busy) { if (document.hidden) state.wentHidden = true; document.title = `(${Math.round(pct)}%) 比較中 - 図面差分チェッカー`; }
   }
   // 比較中にタブが裏に回ったことを記録し、終わったらタブの題名で知らせる
@@ -4168,6 +4357,7 @@ function findRegions(removed, added, w, h, p, recolor) {
 
   setupDrop('dropOld', 'fileOld', 'nameOld', 'old');
   setupDrop('dropNew', 'fileNew', 'nameNew', 'neu');
+  setupDrop('dropV3', 'fileV3', 'nameV3', 'v3');
 })();
 </script>
 </body>

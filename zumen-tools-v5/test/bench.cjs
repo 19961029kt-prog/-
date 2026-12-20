@@ -49,6 +49,48 @@ async function until(f, ms, label) { const t0 = Date.now(); while (Date.now() - 
 const parseCsv = (t) => t.replace(/^\ufeff/, '').trim().split(/\r?\n/).map((l) => { const o = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"') { if (l[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; } else if (ch === '"') q = true; else if (ch === ',') { o.push(cur); cur = ''; } else cur += ch; } o.push(cur); return o; });
 const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m < b.y + b.h && b.y - m < a.y + a.h;
 
+// 3つの版の重ね合わせ（版5.6）：v1→v2（1回目）・v2→v3（2回目）をそれぞれ採点し、重ね図の色と「2回とも変わった所」も確かめる
+async function threeCase(w, d, name, c) {
+  const ext = c.ext || 'pdf', put = (id, v) => { const f = new w.File([fs.readFileSync(path.join(BENCH, `${c.files || name}_${v}.${ext}`))], `${c.files || name}_${v}.${ext}`);
+    const inp = d.getElementById(id); Object.defineProperty(inp, 'files', { value: [f], configurable: true }); inp.dispatchEvent(new w.Event('change')); };
+  put('fileOld', 'v1'); put('fileNew', 'v2'); d.getElementById('v3Add').click(); put('fileV3', 'v3');
+  await until(() => !d.getElementById('run').disabled && d.getElementById('dropV3').classList.contains('ready') && d.getElementById('dropNew').classList.contains('ready'), 60000, 'load3');
+  await sleep(1500);
+  const t0 = Date.now(); d.getElementById('run').click();
+  await until(() => w.__zdcThree && !d.getElementById('run').disabled, 900000, 'run3');
+  await sleep(1500);
+  const ms = Date.now() - t0, steps = [];
+  const G = 30, tight = (r, t) => r.x >= t.x - G && r.y >= t.y - G && r.x + r.w <= t.x + t.w + G && r.y + r.h <= t.y + t.h + G;
+  for (const [i, truth] of [c.truth1, c.truth2].entries()) {
+    d.getElementById('step' + i).click(); await sleep(1500);
+    await until(() => d.getElementById('result').classList.contains('on'), 60000, 'step');
+    const before = w.__downloads.length; d.getElementById('dlCsv').click(); await sleep(400);
+    const dl = w.__downloads.slice(before).find((x) => /\.csv$/.test(x.name));
+    const rows = dl ? parseCsv(await w.__blobs.get(dl.href).text()) : [['']];
+    fs.writeFileSync(path.join(OUT, `${name}_step${i + 1}.csv`), rows.map((r) => r.join(',')).join('\n'));
+    const head = rows[0].map((h) => h.replace(/（旧→新）/, '')), ix = (k) => head.indexOf(k);
+    const rep = rows.slice(1).filter((r) => r.length > 4 && r[3] !== '変更なし').map((r) => ({ page: +((r[ix('ページ')] || '').match(/(\d+)\D*$/) || [0, 1])[1], kind: r[ix('種別')], x: +r[ix('x_mm')], y: +r[ix('y_mm')], w: +r[ix('幅_mm')], h: +r[ix('高さ_mm')], note: r[ix('内容（文字・注記の変更）')] }));
+    const found = truth.map((t) => rep.some((r) => r.page === t.page && inter(r, t, 2) && tight(r, t)));
+    const fp = rep.filter((r) => !truth.some((t) => r.page === t.page && inter(r, t, 4) && tight(r, t)));
+    steps.push({ truth: truth.length, hit: found.filter(Boolean).length, fp: fp.length, rep, step: d.getElementById('step' + i).textContent });
+  }
+  const ov = [];
+  for (const o of c.ov || []) {
+    const sel = d.getElementById('ovPage');
+    if (+sel.value !== (o.k || 1)) { sel.value = String(o.k || 1); sel.dispatchEvent(new w.Event('change')); await until(() => /重ねました/.test(d.getElementById('ovMsg').textContent) && w.__zdcOvClass(o.k || 1, 0, 0, 1, 1), 60000, 'ovpage'); }
+    const n = w.__zdcOvClass(o.k || 1, o.x, o.y, o.w, o.h) || [];
+    const other = [1, 2, 3, 4, 5, 6].filter((q) => q !== o.cls).reduce((a, q) => a + (n[q] || 0), 0);
+    ov.push({ ...o, n, ok: (n[o.cls] || 0) >= 20 && other <= (n[o.cls] || 0) * 0.3 });
+  }
+  if (process.env.OVPNG) { const cv = d.getElementById('ovCv'); fs.writeFileSync(path.join(OUT, name + '_overlay.png'), Buffer.from(cv.toDataURL('image/png').split(',')[1], 'base64')); }
+  const both = w.__zdcThree.both, bothOk = c.both === undefined || both === c.both;
+  const hit = steps.reduce((a, q) => a + q.hit, 0), fpn = steps.reduce((a, q) => a + q.fp, 0), tr = steps.reduce((a, q) => a + q.truth, 0);
+  const err = (d.getElementById('err').textContent || '').trim();
+  console.log(`${name.padEnd(12)} 正解${tr} 検出${hit} 余計${fpn} 重ね図${ov.filter((o) => o.ok).length}/${ov.length} 2回とも${both}${bothOk ? '' : `（期待${c.both}）`} ${(ms / 1000).toFixed(1)}s | ${c.desc}${err ? ' | エラー:' + err : ''}`);
+  steps.forEach((q, i) => { console.log(`     ${i + 1}回目 正解${q.truth} 検出${q.hit} 余計${q.fp}`); for (const r of q.rep) console.log(`       ${r.kind} (${r.x},${r.y}) ${r.w}x${r.h} ${r.note}`); });
+  for (const o of ov) if (!o.ok) console.log(`     重ね図NG 色${o.cls} (${o.x},${o.y}) 数 ${o.n.join(',')}`);
+  return { name, desc: c.desc, three: true, truth: tr, hit, fp: fpn, reported: steps.reduce((a, q) => a + q.rep.length, 0), steps, ov, both, bothExp: c.both, bothOk, ms, err };
+}
 (async () => {
   const results = [];
   for (const [name, c] of Object.entries(truth)) {
@@ -57,6 +99,7 @@ const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m
     try {
       await until(() => w.ZDC && w.ZDC.shell && d.querySelectorAll('.kind').length === 6, 30000, 'start');
       w.ZDC.shell.go('drawing');
+      if (c.three) { results.push(await threeCase(w, d, name, c)); w.close(); continue; }
       for (const [id, side] of [['fileOld', 'old'], ['fileNew', 'new']]) {
         const ext = c.ext || 'pdf', f = new w.File([fs.readFileSync(path.join(BENCH, `${c.files || name}_${side}.${ext}`))], `${c.files || name}_${side}.${ext}`);
         const inp = d.getElementById(id); Object.defineProperty(inp, 'files', { value: [f], configurable: true }); inp.dispatchEvent(new w.Event('change'));

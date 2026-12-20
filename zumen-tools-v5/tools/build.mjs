@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '5.5', DATE = '2026-12-19';
+const VERSION = '5.6', DATE = '2026-12-19';
 const out = process.argv[2] || join(root, 'dist', `図面差分チェッカー_v${VERSION}.html`);
 const nm = (p) => join(root, 'node_modules', p);
 const rd = (p) => readFileSync(p, 'utf8');

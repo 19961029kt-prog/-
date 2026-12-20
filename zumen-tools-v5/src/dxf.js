@@ -396,10 +396,11 @@
       for (const t of m.T) { const w = textW(t.s, t.h, t.wf); add(t.x, t.y); add(t.x + w * Math.cos(t.rot) - t.h * Math.sin(t.rot), t.y + w * Math.sin(t.rot) + t.h * Math.cos(t.rot)); }
       return x1 >= x0 ? [x0, y0, x1, y1] : null;
     }
-    // 旧版・新版で共通の枠と縮尺：2つの範囲を合わせ、長い方の辺が 1500mm 以下になる縮尺（1/1, 1/2, 1/5, 1/10 …）を選ぶ
+    // 旧版・新版（3つ目の版も）で共通の枠と縮尺：すべての範囲を合わせ、長い方の辺が 1500mm 以下になる縮尺（1/1, 1/2, 1/5, 1/10 …）を選ぶ
     const SCALES = [1, 2, 5, 10, 20, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000, 100000];
-    function frame(a, b) {
-      const ea = a && extents(a), eb = b && extents(b), e = ea && eb ? [Math.min(ea[0], eb[0]), Math.min(ea[1], eb[1]), Math.max(ea[2], eb[2]), Math.max(ea[3], eb[3])] : ea || eb || [0, 0, 420, 297];
+    function frame(...ms) {
+      const es = ms.filter(Boolean).map(extents).filter(Boolean);
+      const e = es.length ? [Math.min(...es.map((q) => q[0])), Math.min(...es.map((q) => q[1])), Math.max(...es.map((q) => q[2])), Math.max(...es.map((q) => q[3]))] : [0, 0, 420, 297];
       const E = Math.max(e[2] - e[0], e[3] - e[1], 1);
       const div = SCALES.find((s) => E / s <= 1500) || SCALES[SCALES.length - 1];
       return { x0: e[0], y0: e[1], x1: e[2], y1: e[3], div, margin: 10 };
