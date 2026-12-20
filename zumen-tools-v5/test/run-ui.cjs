@@ -164,7 +164,8 @@ async function docMode(id, a, b) {
     // レイアウト（版5.7）：ページの名前がファイル名の横とページの選択欄に出るか
     { const P = path.join(__dirname, '..', 'bench_paper'); setInput(d.getElementById('fileOld'), file(path.join(P, 'p_detail_old.dxf'))); setInput(d.getElementById('fileNew'), file(path.join(P, 'p_detail_new.dxf')));
       await until(() => /p_detail_new\.dxf（DXF/.test(txt(d.getElementById('nameNew'))) && !d.getElementById('run').disabled, 30000, 'paper load'); await sleep(1500);
-      console.log(`  レイアウト：${txt(d.getElementById('nameOld'))}／ページの選択欄：${[...d.getElementById('page').options].map((o) => o.text).join('・')}`); }
+      console.log(`  レイアウト：${txt(d.getElementById('nameOld'))}／ページの選択欄：${[...d.getElementById('page').options].map((o) => o.text).join('・')}`);
+      console.log(`  位置合わせの説明：${txt(d.getElementById('alState'))}`); }
     // DXF と PDF の組み合わせ（PDFに戻したときに DXF の枠が残らないか）
     setInput(d.getElementById('fileOld'), file(path.join(B, 'd_same_old.dxf'))); setInput(d.getElementById('fileNew'), file(path.join(__dirname, 'pdf', 'old.pdf')));
     await sleep(3000); console.log(`  DXFとPDF：旧版 ${txt(d.getElementById('nameOld')).slice(0, 50)}／新版 ${txt(d.getElementById('nameNew')).slice(0, 40)}／比較ボタン ${d.getElementById('run').disabled ? '押せない' : '押せる'}`);

@@ -67,9 +67,11 @@
       }
       return out;
     }
-    function parse(bytes) {
+    function parse(bytes, opt) {
       const { text, ver, enc } = decode(bytes);
       const P = pairs(text);
+      // DWG から変換した DXF（LibreDWG）は、日本語などを &#12354; の形で書くことがあるので文字に戻す
+      if (opt && opt.ent) for (const p of P) if (typeof p[1] === 'string' && p[1].includes('&#')) p[1] = p[1].replace(/&#(\d{2,7});/g, (m, d) => { const c = +d; return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m; });
       const H = {}, layers = new Map(), ltypes = new Map(), styles = new Map(), blocks = new Map(), layouts = [];
       let ents = [], nSec = 0;
       for (let i = 0; i < P.length; i++) {
@@ -203,6 +205,74 @@
     const half = (ch) => { const c = ch.codePointAt(0); return c < 0x100 || (c >= 0xFF61 && c <= 0xFF9F); };
     const textW = (s, h, wf) => { let w = 0; for (const ch of s) w += half(ch) ? 0.5 : 1; return w * h * wf; };
 
+    // ビューポートの値（R2000 以降は図形のコード、R12 は拡張データ ACAD / MVIEW）
+    function vpOf(v, r12) {
+      const id = getN(v, 69, 0), st = getN(v, 68, 1); if (id === 1 || st === 0) return null;   // 1 は紙全体のビューポート、0 は非表示
+      const w = getN(v, 40, 0), h = getN(v, 41, 0), cx = getN(v, 10, 0), cy = getN(v, 20, 0);
+      if (!(w > 0 && h > 0)) return null;
+      const i0 = v.g.findIndex(([c, x]) => c === 1000 && String(x).trim().toUpperCase() === 'MVIEW');
+      if (i0 >= 0) {   // R12
+        const xd = v.g.slice(i0 + 1), P3 = [], F = [], I = [], fr = new Set();
+        for (let j = 0; j < xd.length; j++) {
+          const [c, x] = xd[j];
+          if (c === 1001) break;
+          if (c === 1010) P3.push([num(x), xd[j + 1] && xd[j + 1][0] === 1020 ? num(xd[j + 1][1]) : 0, xd[j + 2] && xd[j + 2][0] === 1030 ? num(xd[j + 2][1]) : 0]);
+          else if (c === 1040) F.push(num(x)); else if (c === 1070) I.push(num(x)); else if (c === 1003) fr.add(String(x).trim().toUpperCase());
+        }
+        if (P3.length < 2 || F.length < 4) return null;
+        const dir = P3[1];
+        return { w, h, cx, cy, target: P3[0], dir, twist: F[0], vh: F[1], vcx: F[2], vcy: F[3], persp: (I[1] | 0) & 1, frozen: fr, clipH: null, tw3d: !isTop(dir) };
+      }
+      if (r12) return null;
+      const vh = getN(v, 45, 0); if (!(vh > 0)) return null;
+      const byL = v._byLayer, frozen = new Set(v.g.filter(([c]) => c === 341).map(([, x]) => byL && byL.get(x.trim().toUpperCase())).filter(Boolean));
+      const dir = [getN(v, 16, 0), getN(v, 26, 0), getN(v, 36, 1)], c340 = (get(v, 340, '') || '').trim().toUpperCase();
+      return { w, h, cx, cy, vh, vcx: getN(v, 12, 0), vcy: getN(v, 22, 0), target: [getN(v, 17, 0), getN(v, 27, 0), getN(v, 37, 0)], dir, twist: getN(v, 51, 0),
+        persp: getN(v, 90, 0) & 1, frozen, clipH: c340 && c340 !== '0' ? c340 : null, tw3d: !isTop(dir) };
+    }
+    const isTop = (d) => { const n = Math.hypot(d[0], d[1], d[2]) || 1; return Math.abs(d[0] / n) < 1e-9 && Math.abs(d[1] / n) < 1e-9 && d[2] > 0; };
+    // 見る向き（DCS）の横と縦の向き：任意軸のきまり（AutoCAD の OCS と同じ求め方）
+    function dcsAxes(d) {
+      const n0 = Math.hypot(d[0], d[1], d[2]) || 1, N = [d[0] / n0, d[1] / n0, d[2] / n0];
+      const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      const nz = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+      const Ax = nz(Math.abs(N[0]) < 1 / 64 && Math.abs(N[1]) < 1 / 64 ? cr([0, 1, 0], N) : cr([0, 0, 1], N));
+      return [Ax, nz(cr(N, Ax))];
+    }
+    function inPoly(P, x, y) {
+      let inside = false;
+      for (let i = 0, j = P.length - 2; i + 1 < P.length; j = i, i += 2) {
+        const xi = P[i], yi = P[i + 1], xj = P[j], yj = P[j + 1];
+        if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    }
+    // 折れ線を多角形の中の部分だけに切る（交わる点で分け、真ん中が中にある部分を残す）
+    function clipLine(pts, P) {
+      const res = []; let cur = null;
+      const flush = () => { if (cur && cur.length >= 4) res.push(cur); cur = null; };
+      if (pts.length === 2) return inPoly(P, pts[0], pts[1]) ? [pts] : [];
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const x1 = pts[i], y1 = pts[i + 1], x2 = pts[i + 2], y2 = pts[i + 3], dx = x2 - x1, dy = y2 - y1, ts = [0, 1];
+        for (let j = 0; j + 3 < P.length; j += 2) {
+          const ex = P[j + 2] - P[j], ey = P[j + 3] - P[j + 1], den = dx * ey - dy * ex; if (Math.abs(den) < 1e-12) continue;
+          const t = ((P[j] - x1) * ey - (P[j + 1] - y1) * ex) / den, u = ((P[j] - x1) * dy - (P[j + 1] - y1) * dx) / den;
+          if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+        }
+        ts.sort((a, b) => a - b);
+        for (let q = 0; q + 1 < ts.length; q++) {
+          const a = ts[q], b = ts[q + 1]; if (b - a < 1e-9) continue;
+          const mx = x1 + dx * (a + b) / 2, my = y1 + dy * (a + b) / 2;
+          if (inPoly(P, mx, my)) {
+            const ax = x1 + dx * a, ay = y1 + dy * a, bx = x1 + dx * b, by = y1 + dy * b;
+            if (cur && Math.abs(cur[cur.length - 2] - ax) < 1e-9 && Math.abs(cur[cur.length - 1] - ay) < 1e-9) cur.push(bx, by);
+            else { flush(); cur = [ax, ay, bx, by]; }
+          } else flush();
+        }
+      }
+      flush();
+      return res;
+    }
     // ---- 図形を描くもの（図面の mm）に展開する ----
     // out：{ L: 線 [{pts, col, lw, dash, layer}], F: 塗り [{paths, col, layer}], T: 文字 [{x, y, h, rot, wf, s, col, layer}] }
     function build(D) {
@@ -211,17 +281,18 @@
       const LTS = num(D.hv('$LTSCALE', 40, 1)) || 1;
       const skipped = new Map(), mk = () => ({ L: [], F: [], T: [], layersUsed: new Set(), vps: [] });
       let out = mk();
-      const skip = (t) => skipped.set(t, (skipped.get(t) || 0) + 1);
+      const skip = (t) => skipped.set(t, (skipped.get(t) || 0) + 1), noted = new Map(), note = (t) => noted.set(t, (noted.get(t) || 0) + 1);
       const layerOf = (nm) => D.layers.get((nm || '0').toUpperCase());
       function walk(list, M, inh, depth, opt) {
         if (depth > 16) return;
         for (const e of list) {
-          if (getN(e, 60, 0) === 1) continue;                 // 見えない図形
+          const anyVis = opt && opt.any;   // ビューポートの切り抜きの形を取り出すとき（見えない層でも使う）
+          if (!anyVis && getN(e, 60, 0) === 1) continue;                 // 見えない図形
           if (depth === 0 && !(opt && opt.paper) && getN(e, 67, 0) === 1) continue;  // ペーパー空間（モデル空間を描くとき）
           let lay = (get(e, 8, '0') || '0').trim(); if (lay === '0' && inh) lay = inh.layer;
           if (opt && opt.frozen && opt.frozen.has(lay.toUpperCase())) continue;   // そのビューポートで凍結したレイヤ
           const L = layerOf(lay);
-          if (L && (L.color < 0 || (L.flags & 1))) continue;  // 非表示・凍結のレイヤ
+          if (!anyVis && L && (L.color < 0 || (L.flags & 1))) continue;  // 非表示・凍結のレイヤ
           // 色
           let col; const c62 = get(e, 62), c420 = get(e, 420);
           if (c420 !== undefined) col = tcol(c420);
@@ -334,6 +405,8 @@
       const model = out; ins = unit; walk(modelEnts, I, null, 0, null);
       // ペーパー空間（レイアウト）：レイアウトごとに、紙の上の図形（図枠・表題欄など）と、ビューポートから見たモデル空間を描く
       const byLayer = new Map([...D.layers.values()].map((L) => [L.h, L.name.toUpperCase()]));
+      for (const e of D.ents) if (e.type === 'VIEWPORT') e._byLayer = byLayer;
+      for (const b of D.blocks.values()) for (const e of b.ents) if (e.type === 'VIEWPORT') e._byLayer = byLayer;
       const lays = [];
       const paperOf = (L) => {
         const blk = [...D.blocks.values()].find((b) => b.owner === L.brec);
@@ -348,26 +421,41 @@
         out = mk(); ins = 1;
         walk(P.ents.filter((e) => e.type !== 'VIEWPORT'), I, null, 0, { paper: true });
         for (const v of P.ents.filter((e) => e.type === 'VIEWPORT')) {
-          if (P.r12) { skip('R12形式のビューポート'); continue; }
-          const id = getN(v, 69, 0), st = getN(v, 68, 1); if (id === 1 || st === 0) continue;   // 1 は紙全体のビューポート、0 は非表示
-          const w = getN(v, 40, 0), h = getN(v, 41, 0), cx = getN(v, 10, 0), cy = getN(v, 20, 0), vh = getN(v, 45, 0);
-          if (!(w > 0 && h > 0 && vh > 0)) continue;
-          if (getN(v, 51, 0)) { skip('回転したビューポート'); continue; }
-          if (getN(v, 16, 0) || getN(v, 26, 0) || getN(v, 36, 1) !== 1) { skip('3Dの向きのビューポート'); continue; }
-          if (get(v, 340) && (get(v, 340) || '').trim() !== '0') skip('四角以外の切り抜きのビューポート（四角で切り抜く）');
-          const k = h / vh, M = [k, 0, 0, k, cx - k * (getN(v, 12, 0) + getN(v, 17, 0)), cy - k * (getN(v, 22, 0) + getN(v, 27, 0))];
-          const frozen = new Set(v.g.filter(([c]) => c === 341).map(([, x]) => byLayer.get(x.trim().toUpperCase())).filter(Boolean));
-          const clip = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], keep = out;
-          out = mk(); walk(modelEnts, M, null, 0, { frozen });
+          const V = vpOf(v, P.r12); if (!V) continue;
+          if (V.persp) { skip('透視（遠近法）のビューポート'); continue; }
+          // 図面の座標 → 紙の座標：見る向き（DCS）に投影 → ねじれ角で回す → 縮尺 → ビューポートの中心へ
+          const k = V.h / V.vh, [Ax, Ay] = dcsAxes(V.dir), t = V.target;
+          const Dm = [Ax[0], Ay[0], Ax[1], Ay[1], -(t[0] * Ax[0] + t[1] * Ax[1] + t[2] * Ax[2]), -(t[0] * Ay[0] + t[1] * Ay[1] + t[2] * Ay[2])];
+          const tw = V.twist * Math.PI / 180, R = [Math.cos(tw), Math.sin(tw), -Math.sin(tw), Math.cos(tw), 0, 0];
+          const M = mm([k, 0, 0, k, V.cx - k * V.vcx, V.cy - k * V.vcy], mm(R, Dm));
+          if (V.tw3d) note('3Dの向きのビューポート（高さ0の平面として平行に投影）');
+          if (V.twist) note('回転したビューポート（ねじれ角どおりに回して描く）');
+          const clip = [V.cx - V.w / 2, V.cy - V.h / 2, V.cx + V.w / 2, V.cy + V.h / 2];
+          // 四角以外の切り抜き：切り抜きに使っている図形（ポリライン・円など）の形で切り抜く
+          let poly = null;
+          if (V.clipH) {
+            const ce = P.ents.find((e) => (get(e, 5, '') || '').trim().toUpperCase() === V.clipH) || D.ents.find((e) => (get(e, 5, '') || '').trim().toUpperCase() === V.clipH);
+            if (ce) { const keep0 = out; out = mk(); walk([ce], I, null, 0, { paper: true, any: true }); const cand = out.L.map((l) => l.pts).sort((a, b) => b.length - a.length)[0]; out = keep0; if (cand && cand.length >= 6) poly = cand; }
+            if (poly) note('四角以外の切り抜きのビューポート（その形で切り抜く）'); else skip('四角以外の切り抜きのビューポート（形が読めず四角で切り抜く）');
+          }
+          const keep = out;
+          out = mk(); walk(modelEnts, M, null, 0, { frozen: V.frozen });
+          const inC = poly ? (x, y) => inPoly(poly, x, y) : (x, y) => x >= clip[0] && x <= clip[2] && y >= clip[1] && y <= clip[3];
           // 文字は切り抜きの中に左下があるものだけ（PDF の文字は切り抜いても文字の一覧には出るため）
-          out.T = out.T.filter((t) => t.x >= clip[0] && t.x <= clip[2] && t.y >= clip[1] && t.y <= clip[3]);
-          keep.vps.push({ clip, m: out, scale: k }); for (const x of out.layersUsed) keep.layersUsed.add(x);
+          out.T = out.T.filter((t) => inC(t.x, t.y));
+          if (poly) {   // 線は切り抜きの形で切る（比べるときに、見えない部分の線を拾わないように）
+            out.L = out.L.flatMap((l) => clipLine(l.pts, poly).map((pts) => ({ ...l, pts })));
+            out.F = out.F.filter((fl) => fl.paths.some((q) => { for (let j = 0; j + 1 < q.length; j += 2) if (inPoly(poly, q[j], q[j + 1])) return true; return false; }));
+            const bb = [Infinity, Infinity, -Infinity, -Infinity]; for (let j = 0; j + 1 < poly.length; j += 2) { bb[0] = Math.min(bb[0], poly[j]); bb[1] = Math.min(bb[1], poly[j + 1]); bb[2] = Math.max(bb[2], poly[j]); bb[3] = Math.max(bb[3], poly[j + 1]); }
+            clip[0] = Math.max(clip[0], bb[0]); clip[1] = Math.max(clip[1], bb[1]); clip[2] = Math.min(clip[2], bb[2]); clip[3] = Math.min(clip[3], bb[3]);
+          }
+          keep.vps.push({ clip, poly, m: out, scale: k, twist: V.twist }); for (const x of out.layersUsed) keep.layersUsed.add(x);
           out = keep;
         }
         lays.push({ name: P.name, m: out });
       }
       ins = unit;
-      return { ...model, skipped, unit, layouts: lays };
+      return { ...model, skipped, noted, unit, layouts: lays };
     }
     // ハッチング：境界（線と円弧・楕円・スプラインの辺、またはポリライン）を求め、塗りつぶしは塗り、模様は平行線を境界で切って描く
     function hatch(e, line, fill, P, sc) {
@@ -508,7 +596,8 @@
       // ビューポートの中のモデル空間は、ビューポートの四角で切り抜いて描く
       for (const v of m.vps || []) {
         const c = v.clip;
-        C.push(`q ${f(X(c[0]))} ${f(Y(c[1]))} ${f((c[2] - c[0]) * s * k)} ${f((c[3] - c[1]) * s * k)} re W n`);
+        if (v.poly) { const q = v.poly, P2 = []; for (let j = 0; j + 1 < q.length; j += 2) P2.push(`${f(X(q[j]))} ${f(Y(q[j + 1]))} ${j ? 'l' : 'm'}`); C.push(`q ${P2.join(' ')} h W n`); }
+        else C.push(`q ${f(X(c[0]))} ${f(Y(c[1]))} ${f((c[2] - c[0]) * s * k)} ${f((c[3] - c[1]) * s * k)} re W n`);
         draw(v.m); C.push('Q');
       }
       draw(m);

@@ -1,4 +1,4 @@
-# 図面差分チェッカー 版5.7（図面・文書・表・スライド）
+# 図面差分チェッカー 版5.8（図面・文書・表・スライド）
 
 旧版と新版のファイルを比べ、違う所に色を付けて示すツール。処理はすべてブラウザ内で行い、ファイルは送信しない。
 
@@ -25,7 +25,7 @@ node tools/build.mjs        # dist/図面差分チェッカー_v5.6.html（1フ�
 
 SharePoint（SPFx）に載せるときは、`ZDC.env`（pdfjsLib・docOptions・loadPdfLib）を SPFx 側で用意すれば、同じ JS を使える。
 
-## 図面の検出精度の検証（版5.7）
+## 図面の検出精度の検証（版5.8）
 
 `bench/` に、答え（どこが変わったか）の分かっているダミー図面の組と `truth.json` がある（実図面は使わない）。
 `python3 tools/mkbench.py bench` で作り直し、`node test/bench.cjs dist/図面差分チェッカー_v5.6.html bench /tmp/bench` で採点する。
@@ -52,3 +52,8 @@ DWG は直接読まず、CADでDXFに保存し直すよう案内する。DXFの�
 レイアウトには紙の上の図形（図枠・表題欄など）と、ビューポートから見たモデル空間（縮尺どおり・四角で切り抜き・ビューポートで凍結したレイヤは描かない）を描く。
 回転・3Dの向きのビューポートと R12 形式のビューポートは描かず、種類と件数を画面に出す。DXFどうしは同じ座標なので自動の位置合わせをしない（手動は使える）。
 ダミーは `python3 tools/mkpaper.py bench_paper`（12組）。全97組・118か所で全検出・誤検出0（ダミー・試験環境。実図面は未確認）。
+版5.8 では、ペーパー空間の残り（回転したビューポート・3Dの向きのビューポート（平行に投影）・四角以外の切り抜き・R12 形式のビューポート）を描くようにした。透視のビューポートは描かず件数を出す。
+ダミーは `python3 tools/mkpaper2.py bench_paper2`。DXFどうしは自動の位置合わせをしないことを画面（位置合わせの欄）に出し、原点ずれのダミー `python3 tools/mkorigin.py bench_dxf bench_origin` を手動の位置合わせで確かめる。
+DWG の直接読み込みは、本体とは別の試作版で試す：`npm i --no-save @mlightcad/libredwg-web@0.9.15` のあと `DWG=1 node tools/build.mjs`（`dist/図面差分チェッカー_v5.8_DWG試作.html`。LibreDWG は GPL-3.0 なので本体には入れない）。
+ダミーDWGは `cargo build --release --manifest-path tools/dxf2dwg-rs/Cargo.toml`（acadrust、MPL-2.0）→ `python3 tools/mkdwg.py bench_dxf bench_dwg`。
+本体の全110組・132か所で全検出・誤検出0。DWG試作版はダミーDWG 23組・22か所で20か所検出・誤検出0（ダミー・試験環境。AutoCADで保存した本物のDWG・実図面は未確認）。main へのマージは実機確認のあと。

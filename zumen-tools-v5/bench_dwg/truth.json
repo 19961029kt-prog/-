@@ -1,0 +1,406 @@
+{
+ "w_d_same": {
+  "desc": "変更なし（図形を描く順番だけ違う）（DWG AC1032）",
+  "files": "w_d_same",
+  "ext": "dwg",
+  "truth": [],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_d_version": {
+  "desc": "変更なし（旧版はAutoCAD 2000形式・Shift_JIS、新版は2010形式・UTF-8で保存）（DWG AC1018）",
+  "files": "w_d_version",
+  "ext": "dwg",
+  "truth": [],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_d_line_add": {
+  "desc": "線を1本追加（60mm）（DWG AC1024）",
+  "files": "w_d_line_add",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 210.0,
+    "y": 131.0,
+    "w": 60.0,
+    "h": 2.0,
+    "kind": "追加"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_d_sym_del": {
+  "desc": "信号機のブロックを1つ削除（DWG AC1027）",
+  "files": "w_d_sym_del",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 149.0,
+    "y": 97.0,
+    "w": 11.0,
+    "h": 17.0,
+    "kind": "削除"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_d_move": {
+  "desc": "信号機のブロックを0.5mm右へ移動（DWG AC1032）",
+  "files": "w_d_move",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 233.0,
+    "y": 97.0,
+    "w": 12.0,
+    "h": 17.0,
+    "kind": "移動"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_d_text": {
+  "desc": "文字の1文字書き換え（地上子 8k427→8k437）（DWG AC1018）",
+  "files": "w_d_text",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 160.0,
+    "y": 243.5,
+    "w": 30.0,
+    "h": 4.5,
+    "kind": "変更"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_d_mtext": {
+  "desc": "複数行の文字（MTEXT）の書き足し（DWG AC1024）",
+  "files": "w_d_mtext",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 38.0,
+    "y": 35.0,
+    "w": 92.0,
+    "h": 17.0,
+    "kind": "変更"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_d_attrib": {
+  "desc": "ブロックの属性（信号機の番号）の書き換え S07→S07A（DWG AC1027）",
+  "files": "w_d_attrib",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 209.0,
+    "y": 146.0,
+    "w": 13.0,
+    "h": 5.0,
+    "kind": "変更"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_d_color": {
+  "desc": "線の色だけ変更（レイヤの色→赤）（DWG AC1032）",
+  "files": "w_d_color",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 210.0,
+    "y": 56.0,
+    "w": 60.0,
+    "h": 2.0,
+    "kind": "色"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_d_ltype": {
+  "desc": "実線を破線のレイヤに移す（線種の変更）（DWG AC1018）",
+  "files": "w_d_ltype",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 210.0,
+    "y": 71.0,
+    "w": 60.0,
+    "h": 2.0,
+    "kind": "線種"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_d_lw": {
+  "desc": "線の太さだけ変更（0.25→0.70mm）（DWG AC1024）",
+  "files": "w_d_lw",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 210.0,
+    "y": 86.0,
+    "w": 60.0,
+    "h": 2.0,
+    "kind": "太さ"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_d_arc": {
+  "desc": "円弧の半径を10→11mm（DWG AC1027）",
+  "files": "w_d_arc",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 359.0,
+    "y": 45.0,
+    "w": 13.0,
+    "h": 13.0,
+    "kind": "変更"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_d_spline": {
+  "desc": "スプライン曲線の制御点を1つ動かす（DWG AC1032）",
+  "files": "w_d_spline",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 330.0,
+    "y": 231.0,
+    "w": 41.0,
+    "h": 17.0,
+    "kind": "変更"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_d_bulge": {
+  "desc": "ポリラインの円弧の部分のふくらみを変更（DWG AC1018）",
+  "files": "w_d_bulge",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 238.0,
+    "y": 231.0,
+    "w": 23.0,
+    "h": 17.0,
+    "kind": "変更"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_d_hatch_add": {
+  "desc": "枠の中を塗りつぶした（塗りのハッチを追加）（DWG AC1024）",
+  "files": "w_d_hatch_add",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 110.0,
+    "y": 267.0,
+    "w": 30.0,
+    "h": 20.0,
+    "kind": "塗り"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_d_pitch": {
+  "desc": "ハッチングの間隔を変更（ANSI31 の尺度 1→0.6）（DWG AC1027）",
+  "files": "w_d_pitch",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 40.0,
+    "y": 262.0,
+    "w": 50.0,
+    "h": 25.0,
+    "kind": "変更"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_d_dim": {
+  "desc": "線の長さと寸法を変更（50→55mm）（DWG AC1032）",
+  "files": "w_d_dim",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 168.0,
+    "y": 271.0,
+    "w": 59.0,
+    "h": 18.0,
+    "kind": "変更"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_d_block": {
+  "desc": "ブロックの定義を変更（転てつ器の記号に丸を追加、使っている2か所が変わる）（DWG AC1018）",
+  "files": "w_d_block",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 68.0,
+    "y": 245.0,
+    "w": 12.0,
+    "h": 4.0,
+    "kind": "変更"
+   },
+   {
+    "page": 1,
+    "x": 98.0,
+    "y": 245.0,
+    "w": 12.0,
+    "h": 4.0,
+    "kind": "変更"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_d_layer_color": {
+  "desc": "レイヤの色を変更（予備レイヤ：紫→緑）（DWG AC1024）",
+  "files": "w_d_layer_color",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 126.0,
+    "y": 63.0,
+    "w": 8.0,
+    "h": 8.0,
+    "kind": "色"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_d_layer_off": {
+  "desc": "レイヤを非表示にした（予備レイヤの円が見えなくなる）（DWG AC1027）",
+  "files": "w_d_layer_off",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 126.0,
+    "y": 63.0,
+    "w": 8.0,
+    "h": 8.0,
+    "kind": "削除"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_d_mirror": {
+  "desc": "鏡に映した円弧（押し出し方向が -Z）がある図面で線を1本追加（DWG AC1032）",
+  "files": "w_d_mirror",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 210.0,
+    "y": 131.0,
+    "w": 60.0,
+    "h": 2.0,
+    "kind": "追加"
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_d_extend": {
+  "desc": "枠の外（左下）に四角を追加して、図面の範囲が広がった（DWG AC1018）",
+  "files": "w_d_extend",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 10.0,
+    "y": 327.0,
+    "w": 40.0,
+    "h": 20.0,
+    "kind": "追加"
+   }
+  ],
+  "pageW_mm": 500,
+  "pageH_mm": 357,
+  "dwgver": "AC1018"
+ },
+ "w_d_meters": {
+  "desc": "メートル単位の大きな図面（2km×1km、1/2000に縮めて比べる）で線を1本追加（200m）（DWG AC1024）",
+  "files": "w_d_meters",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 510.0,
+    "y": 234.5,
+    "w": 100.0,
+    "h": 1.0,
+    "kind": "追加"
+   }
+  ],
+  "pageW_mm": 1020,
+  "pageH_mm": 520,
+  "dwgver": "AC1024"
+ }
+}

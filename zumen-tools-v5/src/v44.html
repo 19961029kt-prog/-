@@ -1364,12 +1364,19 @@ function findRegions(removed, added, w, h, p, recolor) {
       const f = e.dataTransfer.files[0]; if (f) loadPdf(f, key, nameId, drop);
     });
   }
+  const DWG_STEPS = () => '次の手順でDXFにしてから選んでください。\n① 図面を作ったCAD（AutoCAD・AutoCAD LT など）で、このDWGを開く\n② 「名前を付けて保存」で、ファイルの種類に「AutoCAD 2018 DXF（*.dxf）」などのDXFを選んで保存する（2007以降の形式なら日本語の文字も確実に読めます）\n③ 保存したDXFを、ここで選び直す\n図面の中身は変わりません。旧版・新版の両方をDXFにすると、同じ縮尺で重ねて比べられます。';
   async function loadPdf(file, key, nameId, drop) {
     hideNotices(); resetThree();
     try {
       // 元のファイルは PDF 出力と保存用に残す（pdf.js に渡した方は使えなくなる）
       const bytes = new Uint8Array(await file.arrayBuffer()), kd = DXF.sniff(bytes, file.name);
-      if (kd === 'dwg') { showErr(`「${file.name}」はDWG（AutoCADの図面データ）なので、このツールでは直接読めません。次の手順でDXFにしてから選んでください。\n① 図面を作ったCAD（AutoCAD・AutoCAD LT など）で、このDWGを開く\n② 「名前を付けて保存」で、ファイルの種類に「AutoCAD 2018 DXF（*.dxf）」などのDXFを選んで保存する（2007以降の形式なら日本語の文字も確実に読めます）\n③ 保存したDXFを、ここで選び直す\n図面の中身は変わりません。旧版・新版の両方をDXFにすると、同じ縮尺で重ねて比べられます。`); return; }
+      if (kd === 'dwg' && window.ZDC_DWG) {   // DWG 試作版（版5.8）：この中で DXF に変換してから読む
+        let r = null; $(nameId).textContent = `${file.name}（DWG：DXFに変換しています…）`;
+        try { r = await window.ZDC_DWG.toDxf(bytes); } catch (e) { r = null; }
+        if (!r) { showErr(`「${file.name}」はDWGですが、この試作版でもDXFに変換できませんでした。` + DWG_STEPS(file.name)); return; }
+        await loadDxf(r.dxf, key, file.name, nameId, drop, { dwg: r }); refreshPages(); return;
+      }
+      if (kd === 'dwg') { showErr(`「${file.name}」はDWG（AutoCADの図面データ）なので、このツールでは直接読めません。` + DWG_STEPS(file.name)); return; }
       if (kd === 'dxf') { await loadDxf(bytes, key, file.name, nameId, drop); refreshPages(); return; }
       state.dxf[key] = null;
       await openDocBytes(bytes, key, file.name, nameId, drop);
@@ -1387,13 +1394,13 @@ function findRegions(removed, added, w, h, p, recolor) {
     const a = dxfOf(state.old), b = dxfOf(state.neu); if (!a || !b || !a.names || !b.names || (a.names.length === 1 && b.names.length === 1)) return null;
     return buildPairs(a.names.map((nm) => b.names.indexOf(nm) + 1), b.names.length);
   }
-  async function loadDxf(bytes, key, name, nameId, drop) {
+  async function loadDxf(bytes, key, name, nameId, drop, opt) {
     const fail = (m) => { const e = new Error(m); e.dxf = true; return e; };
     let D, m;
-    try { D = DXF.parse(bytes); m = DXF.build(D); }
+    try { D = DXF.parse(bytes, opt && opt.dwg ? { ent: true } : null); m = DXF.build(D); }
     catch (e) { throw fail(e && e.message === 'binary' ? `「${name}」はバイナリ形式のDXFです。CADでテキスト形式（ASCII）のDXFとして保存し直してください。` : `「${name}」をDXFとして読めませんでした。`); }
     if (!DXF.pagesOf(m).length) throw fail(`「${name}」には、比べられる図形がありませんでした（モデル空間にもレイアウトにも、線・文字などの2Dの図形がありません）。`);
-    state.dxf[key] = { m, name, nameId, drop, enc: D.enc, ver: D.ver };
+    state.dxf[key] = { m, name, nameId, drop, enc: D.enc, ver: D.ver, dwg: opt && opt.dwg ? opt.dwg : null };
     const KS = ['old', 'neu', 'v3'].filter((k) => state.dxf[k]);
     // 読んだ DXF すべて（3つ目の版も）を合わせた枠と縮尺で描く
     // ページ（モデル空間・レイアウトごと）の枠を、読んだすべての版で合わせる
@@ -1406,12 +1413,14 @@ function findRegions(removed, added, w, h, p, recolor) {
       await openDocBytes(pdf.bytes, k, X.name, X.nameId, X.drop);
       X.doc = state.slot[k].doc;
       const divs = [...new Set(pdf.keys.map((q) => F[q].div).filter((d) => d > 1))];
-      $(X.nameId).textContent = `${X.name}（DXF：図面に描き直して比べます。${pdf.names.length > 1 ? `${pdf.names.length}ページ：${pdf.names.map((nm, i) => `${i + 1}＝${nm}`).join('、')}` : pdf.names[0]}${divs.length ? `。大きいので 1/${divs.join('・1/')} に縮めます` : ''}）`;
+      $(X.nameId).textContent = `${X.name}（${X.dwg ? `DWG（${X.dwg.verName}）：この中でDXFに変換し、` : 'DXF：'}図面に描き直して比べます。${pdf.names.length > 1 ? `${pdf.names.length}ページ：${pdf.names.map((nm, i) => `${i + 1}＝${nm}`).join('、')}` : pdf.names[0]}${divs.length ? `。大きいので 1/${divs.join('・1/')} に縮めます` : ''}）`;
     }
     const notes = [];
     for (const k of ['old', 'neu', 'v3']) {
-      const X = state.dxf[k]; if (!X || !X.m.skipped.size) continue;
-      notes.push(`${{ old: '旧版', neu: '新版', v3: '3つ目の版' }[k]}の「${X.name}」で描かなかった図形：${[...X.m.skipped].map(([t, n]) => `${t} ${n}件`).join('、')}（この部分の変更は見つけられません）`);
+      const X = state.dxf[k]; if (!X) continue;
+      if (X.m.skipped.size) notes.push(`${{ old: '旧版', neu: '新版', v3: '3つ目の版' }[k]}の「${X.name}」で描かなかった図形：${[...X.m.skipped].map(([t, n]) => `${t} ${n}件`).join('、')}（この部分の変更は見つけられません）`);
+      if (X.dwg && X.dwg.err) notes.push(`${{ old: '旧版', neu: '新版', v3: '3つ目の版' }[k]}の「${X.name}」は、DWGからDXFへの変換で注意が出ました（LibreDWGの番号 ${X.dwg.err}）。一部の図形が読めていないかもしれません。`);
+      if (X.m.noted && X.m.noted.size) notes.push(`${{ old: '旧版', neu: '新版', v3: '3つ目の版' }[k]}の「${X.name}」で、CADと見え方が違うかもしれない所：${[...X.m.noted].map(([t, n]) => `${t} ${n}件`).join('、')}（向きや切り抜きは実図面ではまだ確かめていません）`);
     }
     if (notes.length) showWarn(notes.join('\n'));
   }
@@ -1520,6 +1529,14 @@ function findRegions(removed, added, w, h, p, recolor) {
     return items.map(({ o, n }) => ({ o, n }));
   }
   let pairSeq = 0;
+  // 位置合わせの説明（版5.8）：DXF（DWG を変換したものも）どうしは自動で合わせない。手動は使える
+  const DXF_AL_TEXT = 'DXFどうしなので、位置の自動合わせはしません（図面の座標のまま重ねます）。手動の位置合わせは使えます。原点や縮尺がずれているときは「位置を手動で合わせる」で基準点を選んでください。';
+  function alDefaultText() {
+    if (state.manualT) return;
+    const both = !!(state.old && state.neu && dxfOf(state.old) && dxfOf(state.neu));
+    $('alState').textContent = both ? DXF_AL_TEXT : '位置は自動で合わせます。自動でうまく合わないときに使います。';
+    $('alState').classList.toggle('dxfal', both);
+  }
   async function refreshPages(preset) {
     const ready = state.old && state.neu;
     $('run').disabled = !ready || state.busy;
@@ -1527,6 +1544,7 @@ function findRegions(removed, added, w, h, p, recolor) {
     if (!ready) { $('pairInfo').innerHTML = ''; return; }
     const seq = ++pairSeq, no = state.old.numPages, nn = state.neu.numPages;
     state.pairsManual = false;
+    alDefaultText();
     if (!preset) preset = dxfPairs();   // DXF どうしは、モデル空間・同じ名前のレイアウトどうしを組にする（版5.7）
     if (preset) state.pairs = preset;
     else if (no === 1 && nn === 1) state.pairs = [{ o: 1, n: 1 }];
@@ -3590,7 +3608,7 @@ function findRegions(removed, added, w, h, p, recolor) {
   });
   $('alUndo').onclick = () => { if (AL.pend) AL.pend = null; else AL.pairs.pop(); alDraw(); };
   $('alCancel').onclick = () => { $('alPanel').hidden = true; };
-  $('alAuto').onclick = () => { state.manualT = null; $('align').value = '1'; AL.pairs = []; AL.pend = null; $('alPanel').hidden = true; $('alState').textContent = '位置は自動で合わせます。'; };
+  $('alAuto').onclick = () => { state.manualT = null; $('align').value = '1'; AL.pairs = []; AL.pend = null; $('alPanel').hidden = true; $('alState').textContent = '位置は自動で合わせます。'; alDefaultText(); };
   $('alOpen').onclick = () => alOpen();
   async function alFit() {
     const info = $('alInfo'); info.classList.add('busy'); info.classList.remove('err');

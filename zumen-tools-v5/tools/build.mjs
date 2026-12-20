@@ -4,8 +4,10 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '5.7', DATE = '2026-12-19';
-const out = process.argv[2] || join(root, 'dist', `図面差分チェッカー_v${VERSION}.html`);
+const VERSION = '5.8', DATE = '2026-12-19';
+// DWG=1：DWG を読む試作版（LibreDWG を WebAssembly にした @mlightcad/libredwg-web を同梱。GPL-3.0 なので本体とは別のファイルにする）
+const DWG = process.env.DWG === '1';
+const out = process.argv[2] || join(root, 'dist', DWG ? `図面差分チェッカー_v${VERSION}_DWG試作.html` : `図面差分チェッカー_v${VERSION}.html`);
 const nm = (p) => join(root, 'node_modules', p);
 const rd = (p) => readFileSync(p, 'utf8');
 const between = (s, a, b) => { const i = s.indexOf(a); if (i < 0) throw new Error('見つからない: ' + a); const j = s.indexOf(b, i + a.length); if (j < 0) throw new Error('見つからない: ' + b); return s.slice(i + a.length, j); };
@@ -46,7 +48,22 @@ const boot = rd(join(root, 'src', 'boot.js'));
 const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/><path d="M5.5 9h3M5.5 12h3M15.5 9h3M15.5 12h3" /><path d="M15.5 15h3" stroke="#e60000"/><path d="M5.5 15h3" stroke="#005ae6"/></svg>';
 const views = ['pdftext', 'pdfslides', 'word', 'excel', 'ppt'].map((id) => `  <section class="view" id="view-${id}" hidden></section>`).join('\n');
 
-const html = `<!doctype html>
+let dwgScript = '';
+if (DWG) {
+  const pkg = nm('@mlightcad/libredwg-web'), pj = JSON.parse(rd(join(pkg, 'package.json')));
+  let glue = rd(join(pkg, 'wasm', 'libredwg-web.js')).replace(/import\.meta\.url/g, '"https://localhost/"');
+  glue = once(glue, 'export default createModule;', 'window.__libredwgCreate = createModule;', 'libredwg の書き出し');
+  const wasm = readFileSync(join(pkg, 'wasm', 'libredwg-web.wasm')).toString('base64');
+  dwgScript = `<script>
+/* ${pj.name} ${pj.version}（${pj.license}）: ${pj.repository && pj.repository.url}
+   GNU LibreDWG（GPL-3.0）を WebAssembly にしたもの。ソース：https://github.com/mlightcad/libredwg-web 、https://www.gnu.org/software/libredwg/ */
+window.__LIBREDWG_WASM_B64 = "${wasm}";
+${safe(glue)}
+${safe(rd(join(root, 'src', 'dwg.js')))}
+</script>
+`;
+}
+const html0 = `<!doctype html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
@@ -80,7 +97,7 @@ ${views}
 <script>${safe(rd(nm('fflate/umd/index.js')))}</script>
 <script>${safe(boot)}</script>
 <script id="workerSrc" type="text/plain">${workerSrc}</script>
-<script>
+${dwgScript}<script>
 'use strict';
 (() => {${main44}})();
 </script>
@@ -92,6 +109,8 @@ ZDC.shell.start();
 </body>
 </html>
 `;
+const html = DWG ? once(html0, '<h1>図面（PDF・DXF）の比較<small>.pdf / .dxf</small></h1></div>',
+  '<h1>図面（PDF・DXF・DWG）の比較<small>.pdf / .dxf / .dwg（試作）</small></h1></div>\n  <p class="dwgnote" style="margin:6px 0 0;font-size:13px;line-height:1.6;color:#7a4b00;background:#fff6e0;border:1px solid #f0d28c;border-radius:6px;padding:6px 10px">DWGを読む<b>試作版</b>です。DWGはこの中でLibreDWG（GPL-3.0の自由ソフトウェア）を使ってDXFに変換してから比べます（ファイルはどこにも送りません）。読めない図形があるかもしれないので、大事な図面はCADでDXFに保存し直したものと見比べてください。</p>', 'DWG の見出し') : html0;
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, html);
 // SharePoint 版（SPFx）用の部品：見た目・画面・文書の比較の処理（版4.4 の処理と PDF.js などは SPFx 側で用意する）
