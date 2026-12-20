@@ -1,4 +1,4 @@
-# 有料ツールとのギャップ表・検証結果・重なる線の再検討を1つのExcelにまとめる（版5.2）
+# 有料ツールとのギャップ表・検証結果・重なる線の再検討を1つのExcelにまとめる（版5.4）
 import sys
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
@@ -11,7 +11,7 @@ LD = lambda n: json.load(open(os.path.join(DATA, n), encoding='utf-8')) if DATA 
 wb = Workbook()
 thin = Side(style='thin', color='BBBBBB'); B = Border(left=thin, right=thin, top=thin, bottom=thin)
 HF = PatternFill('solid', fgColor='1F4E79'); HFont = Font(bold=True, color='FFFFFF')
-FILL = {'不足': PatternFill('solid', fgColor='FCE4D6'), '版5.2で対応': PatternFill('solid', fgColor='E2EFDA'), '版5.3で対応': PatternFill('solid', fgColor='C6EFCE'), '同等': None, '強み': PatternFill('solid', fgColor='DDEBF7')}
+FILL = {'不足': PatternFill('solid', fgColor='FCE4D6'), '版5.2で対応': PatternFill('solid', fgColor='E2EFDA'), '版5.4で対応': PatternFill('solid', fgColor='A9D08E'), '版5.4で改善': PatternFill('solid', fgColor='FFF2CC'), '版5.3で対応': PatternFill('solid', fgColor='C6EFCE'), '同等': None, '強み': PatternFill('solid', fgColor='DDEBF7')}
 
 def sheet(ws, head, rows, widths, judge_col=None):
     ws.append(head)
@@ -30,7 +30,7 @@ def sheet(ws, head, rows, widths, judge_col=None):
 
 # ---------- 1. ギャップ表 ----------
 ws = wb.active; ws.title = 'ギャップ表'
-head = ['観点', '項目', 'Bluebeam Revu（Compare Documents / Overlay Pages）', 'Adobe Acrobat（PDFを比較）', 'AutoCAD（DWG比較）', '図面差分チェッカー 版5.3', '判定', '差を埋める案・備考']
+head = ['観点', '項目', 'Bluebeam Revu（Compare Documents / Overlay Pages）', 'Adobe Acrobat（PDFを比較）', 'AutoCAD（DWG比較）', '図面差分チェッカー 版5.4', '判定', '差を埋める案・備考']
 G = [
  ['検出精度', '線・図形の追加と削除', '○ 差分を雲マークで囲む（Compare Documents）', '○ 図形・画像の違いを検出', '○ 図形（オブジェクト）単位で検出', '○ 図形の線を0.1mm以下の間隔の点にして比較。ダミー26組で全検出', '同等', ''],
  ['検出精度', '色だけの変更', '要確認', '要確認（書式の変更は主に文字向け）', '要確認（プロパティ変更の扱い）', '○「色変更」として別の種類で表示（版5.0から）', '強み', '公開情報では他社の扱いを確認できず'],
@@ -40,14 +40,14 @@ G = [
  ['検出精度', '文字の追加・削除・書き換え', '○（文字単位の扱いは要確認）', '○ 文字の差分が得意。置換・挿入・削除の要約あり', '○ 文字の図形として検出', '○ 1文字単位で検出し「旧→新」を表示。版5.2で1件1行の一覧（CSV）を追加', '版5.2で対応', '一覧化はAcrobatの要約に相当'],
  ['検出精度', '線で描いた文字（アウトライン化した文字）', '○ 図形として検出（推定）', '○ 図形として検出（推定）', '○ 図形として検出', '○ 図形の変更として検出。ただし文字としては読めないので文字の一覧には出ない', '同等', '読み取り（OCR）は今後の候補'],
  ['検出精度', 'スキャン図面（紙の図面）', '○ Compare Documentsはスキャンにも対応（Overlay Pagesは非対応）', '要確認', '× DWGのみ', '○ 画像として比較（傾き・ずれを補正）', '同等', ''],
- ['検出精度', '位置合わせ', '○ ページ・自動・手動3点・範囲選択', '要確認', '－ 同じ座標で比較', '○ 自動（ずれ・回転・A3↔A4の縮尺違いも補正）。手動3点・範囲選択は無し', '不足', '手動の基準点合わせを候補に'],
+ ['検出精度', '位置合わせ', '○ ページ・自動・手動3点・範囲選択', '要確認', '－ 同じ座標で比較', '○ 自動（ずれ・回転・A3↔A4の縮尺違いも補正）。版5.4で手動の基準点（2〜3組をだいたいでクリック、周りの図形で細かく合わせる）に対応', '版5.4で対応', '手動9組で全検出・誤検出0、基準点の残りのずれ0.02mm以下（「手動位置合わせの検証」シート）。自動が外れる実図面での効き目は未確認'],
  ['検出精度', '比べる範囲を絞る（表題欄を除くなど）', '○ Select Window', '○ 比較対象の種類を絞るフィルター（範囲指定は要確認）', '要確認', '○ 版5.3で対応。「囲んだ範囲だけ」「囲んだ範囲を除く」を図の上で囲むかmmで指定。境目の線・塗りは内側の部分だけ、文字は中心で判定', '版5.3で対応', '範囲は全ページ同じ位置。ページごとに変える機能は無い'],
  ['検出精度', 'ページの追加・削除・順番の入れ替え', '要確認', '○（要確認）', '－ 1図面単位', '○ ページを自動で対応付け、追加・削除も表示', '同等', ''],
  ['対応形式', 'PDF図面', '○', '○', '× DWG同士のみ', '○', '同等', ''],
  ['対応形式', 'DWG・DXF（CADデータそのもの）', '× PDFにして比較', '× PDFにして比較', '○ DWGのみ。モデル空間のみ', '× PDFにして比較', '不足', 'DXFの読み込みは候補（実データでの確認が必要）'],
  ['対応形式', 'Word・Excel・PowerPoint', '× PDFにして比較（要確認）', '要確認（PDFにしてから比較が基本）', '×', '○ そのまま比較（版5.0から）。PowerPointは目安の絵', '強み', '旧形式（.doc/.xls/.ppt）は保存し直しが必要'],
  ['対応形式', '3つ以上のファイルを重ねる', '○ Overlay Pagesは2つ以上を色分けで重ねる', '× 2つまで（要確認）', '× 2つまで', '× 2つまで', '不足', '優先度は低い'],
- ['処理速度', '速さ', '公開の数値なし（要確認）', '公開の数値なし（要確認）', '公開の数値なし（要確認）', 'A3のダミーで約4〜6秒。A1に2万本の重い図面で約70〜100秒（試験環境で計測。実ブラウザは未確認。「速さの測定」シート）', '不足', '重い図面は遅い。版5.2は版5.1より約1〜2割遅い。版5.3は版5.2と同程度（範囲指定・注釈PDFの追加による遅れは測定のばらつきの範囲）'],
+ ['処理速度', '速さ', '公開の数値なし（要確認）', '公開の数値なし（要確認）', '公開の数値なし（要確認）', 'A3のダミーで約4〜6秒。A1に2万本の重い図面は、3回の中央値で版5.3の81.1秒→版5.4の32.6秒（約6割短縮）。全体が0.1mmずれた最も遅い場合は89.6秒→73.2秒（約2割短縮）（「速さの測定（版5.4）」シート。試験環境で計測、実ブラウザは未確認）', '版5.4で改善', '他社の公開の数値が無く、比べられないため未完了のまま。変わっていない線の並びを先に見分ける方法なので、全体がずれた図面では短縮の幅が小さい'],
  ['結果の見やすさ', '差分箇所の拡大', '○ 一覧から選ぶと拡大', '○', '○ 矢印で次の変更へ移り拡大', '○ 原寸の拡大図、N・Pキーで前後へ', '同等', ''],
  ['結果の見やすさ', '同期ズーム・並べて表示', '○ 並べて表示（同期は要確認）', '○ 並べて表示・1ページ表示（同期スクロールは要確認）', '○ 1画面で色分け', '○ 同じ位置・同じ倍率で並べる、十字線つき', '同等', ''],
  ['結果の見やすさ', '重ねて色分け', '○ Overlay Pages', '要確認', '○ 共通は灰、違いは赤・緑', '○ 重ね表示（削除・追加・色変更を色分け）', '同等', ''],
@@ -153,9 +153,35 @@ if CB or CA:
         ws6.append([t])
 
 # ---------- 速さの測定（版5.3） ----------
+MJ = LD('manual.json')
+if MJ:
+    ws8 = wb.create_sheet('手動位置合わせの検証')
+    sheet(ws8, MJ['head'], MJ['rows'], [12, 40, 14, 10, 12, 10, 12, 10, 46, 40, 12])
+ALLJ = LD('all.json')
+if ALLJ:
+    ws9 = wb.create_sheet('全組の再確認（版5.4）')
+    sheet(ws9, ['組', 'ダミー', '検証の内容', '正解の変更', '検出', '誤検出', '範囲外の検出', '比較時間（秒）'], ALLJ, [14, 16, 50, 10, 8, 8, 12, 12])
+    ws9.append(['合計', f'{len(ALLJ)}組', '', sum(r[3] for r in ALLJ), sum(r[4] for r in ALLJ), sum(r[5] for r in ALLJ), sum(r[6] or 0 for r in ALLJ), ''])
+    for c in ws9[ws9.max_row]: c.font = Font(bold=True); c.border = B
+SP4 = LD('speed54.json')
+if SP4:
+    ws10 = wb.create_sheet('速さの測定（版5.4）')
+    ws10.append(['測定条件：' + SP4['cond']]); ws10.merge_cells('A1:H1'); ws10['A1'].alignment = Alignment(wrap_text=True, vertical='top'); ws10.row_dimensions[1].height = 75
+    ws10.append([])
+    ws10.append(['測ったもの', '版', '1回目（秒）', '2回目（秒）', '3回目（秒）', '中央値（秒）', '最小〜最大（秒）', '版5.3との差（中央値）'])
+    for c in ws10[3]: c.fill = HF; c.font = HFont; c.border = B
+    for case, lab in (('heavy', 'A1・2万本の重い図面で線を1本追加（同じCADから出し直した図面）'), ('heavy_shift', '同じ図面で、新版の全体が0.1mmずれた場合（同じ並びが無く、最も遅い場合）')):
+        base = statistics.median(SP4['runs']['5.3'][case])
+        for v in ('5.3', '5.4'):
+            r = SP4['runs'][v][case]; m = statistics.median(r)
+            ws10.append([lab, f'版{v}'] + [round(x, 1) for x in r] + [round(m, 1), f'{min(r):.1f}〜{max(r):.1f}', '－' if v == '5.3' else f'{(m / base - 1) * 100:+.0f}%'])
+            for c in ws10[ws10.max_row]: c.border = B
+    ws10.append([]); 
+    for t in SP4['notes']: ws10.append([t])
+    for i, w in enumerate([54, 8, 11, 11, 11, 12, 16, 18]): ws10.column_dimensions[get_column_letter(i + 1)].width = w
 SP = LD('speed.json')
 if SP:
-    ws7 = wb.create_sheet('速さの測定')
+    ws7 = wb.create_sheet('速さの測定（版5.3まで）')
     ws7.append(['測定条件：' + SP['cond']]); ws7['A1'].alignment = Alignment(wrap_text=True); ws7.row_dimensions[1].height = 60
     ws7.append([])
     head = ['測ったもの', '1回目（秒）', '2回目（秒）', '3回目（秒）', '中央値（秒）', '版5.2との差（中央値）']

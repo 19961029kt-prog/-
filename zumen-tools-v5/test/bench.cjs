@@ -78,6 +78,18 @@ const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m
         set('areaX', c.area.x); set('areaY', c.area.y); set('areaW', c.area.w); set('areaH', c.area.h); set('area', c.area.mode);
         await sleep(200);
       }
+      if (c.manual) {   // 手動の位置合わせ（版5.4）：旧版→新版の順にクリックして「この合わせ方で比べる」
+        const sel = d.getElementById('align'); sel.value = 'manual'; sel.dispatchEvent(new w.Event('change'));
+        await until(() => !d.getElementById('alPanel').hidden && d.getElementById('alCvN').width > 100, 30000, 'align panel');
+        const geo = { o: [c.pageW_mm, c.pageH_mm], n: [c.newW_mm || c.pageW_mm, c.newH_mm || c.pageH_mm] };
+        for (const k of ['o', 'n']) { const cv = d.getElementById(k === 'o' ? 'alCvO' : 'alCvN'); const [gw, gh] = geo[k]; cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: gw * 2, height: gh * 2 }); }
+        const click = (id, x, y) => { const e = new w.MouseEvent('pointerdown', { bubbles: true, clientX: x * 2, clientY: y * 2 }); d.getElementById(id).dispatchEvent(e); };
+        for (const p of c.manual) { click('alWrapO', p.o[0], p.o[1]); click('alWrapN', p.n[0], p.n[1]); }
+        const ta = Date.now(); d.getElementById('alOk').click();
+        await until(() => /手動で合わせます/.test(d.getElementById('alState').textContent) || /合わせられません/.test(d.getElementById('alInfo').textContent), 300000, 'align fit');
+        console.log(`     手動の位置合わせ（${((Date.now() - ta) / 1000).toFixed(1)}秒）：${d.getElementById('alInfo').textContent.replace(/\n/g, ' ／ ')}`);
+        if (process.env.ALPNG) { const cv = d.getElementById('alPreview'); fs.writeFileSync(path.join(OUT, name + '_align.png'), cv.toBuffer ? cv.toBuffer('image/png') : Buffer.from('')); }
+      }
       const t0 = Date.now();
       d.getElementById('run').click();
       await until(() => d.getElementById('result').classList.contains('on') && !w.document.title.includes('%') && !d.getElementById('run').disabled, 600000, 'run');
@@ -122,6 +134,7 @@ const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m
         if (t) { const tr = parseCsv(await w.__blobs.get(t.href).text()); fs.writeFileSync(path.join(OUT, name + '_text.csv'), tr.map((r) => r.join(',')).join('\n'));
           const tl = tr.slice(1).filter((r) => r.length > 3 && r[2] !== '文字の変更なし'); if (tl.length) console.log(`     文字の変更一覧 ${tl.length}件: ` + tl.map((r) => `${r[2]}[${r[3]}→${r[4]}]`).join(' ')); } }
       console.log(`${name.padEnd(12)} 正解${c.truth.length} 検出${found.filter(Boolean).length} 余計${fp.length} 報告${rep.length}${A ? ` 範囲外${outside.length + forbid.length}` : ''} ${(ms / 1000).toFixed(1)}s | ${c.desc}${err ? ' | エラー:' + err : ''}`);
+      if (process.env.STAT && w.__zdcStat) console.log('     STAT ' + JSON.stringify(w.__zdcStat));
       for (const r of rep) console.log(`     ${r.pageLabel} ${r.kind} (${r.x},${r.y}) ${r.w}x${r.h} ${r.note}`);
     } catch (e) {
       console.log(`${name.padEnd(12)} 失敗 ${e.message} ${logs.slice(-3).join(' / ')}`);

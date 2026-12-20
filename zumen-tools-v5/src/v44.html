@@ -125,6 +125,20 @@ select, input[type=number] {
 .apwrap { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; user-select: none; touch-action: none; border: 1px solid #ccc; }
 .apwrap canvas { display: block; max-width: 100%; height: auto; }
 .apwrap .aprect { position: absolute; border: 2px dashed #1a73e8; background: rgba(26,115,232,.08); pointer-events: none; }
+.alignbox { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.alpanel { margin-top: 12px; border: 1px solid var(--line, #dadce0); border-radius: 8px; padding: 12px; }
+.alpanel[hidden] { display: none; }
+.alpair { display: flex; gap: 12px; flex-wrap: wrap; }
+.alside { flex: 1 1 320px; min-width: 260px; }
+.alside b { display: block; font-size: 13px; margin-bottom: 4px; }
+.alwrap { position: relative; display: block; cursor: crosshair; user-select: none; touch-action: none; border: 1px solid #ccc; }
+.alwrap.next { outline: 3px solid #1a73e8; }
+.alwrap canvas { display: block; width: 100%; height: auto; }
+.alpt { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border: 2px solid #d93025; border-radius: 50%; pointer-events: none; }
+.alpt span { position: absolute; left: 16px; top: -14px; background: #d93025; color: #fff; font: bold 11px/1 sans-serif; padding: 2px 4px; border-radius: 3px; }
+.alinfo { font-size: 13px; margin-top: 8px; white-space: pre-line; }
+.alinfo.err { color: var(--removed, #b42318); }
+#alPreview { display: block; max-width: 100%; margin-top: 8px; border: 1px solid #ccc; }
 .rng { position: absolute; border: 2px dashed #1a73e8; pointer-events: none; z-index: 0; }
 .rng.in { box-shadow: 0 0 0 200000px rgba(60,64,67,.22); }
 .rng.out { background: repeating-linear-gradient(45deg, rgba(60,64,67,.20) 0 6px, rgba(60,64,67,.05) 6px 12px); }
@@ -339,7 +353,7 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
         <li><b>紙をスキャンした図面</b>：紙のゆがみや汚れが「変更」と出ることがあります。文字が何から何に変わったかは書き出せません</li>
         <li><b>文字が線で描かれたPDF</b>：変わった場所は示せますが、文字の中身は読めません</li>
         <li><b>ほんのわずかな動き</b>（約0.2mmより小さい）は見落とすことがあります。重ねて描いた線も、PDFを作るときに1本にまとめられていると見つけられません</li>
-        <li><b>縮尺の違う図面</b>：A3とA4のような紙の大きさの違いは自動で合わせますが、それ以外の拡大・縮小は合わないことがあります（文字データのない図面）。大きく傾いたスキャン（2°くらいより大きい）も苦手です</li>
+        <li><b>縮尺の違う図面</b>：A3とA4のような紙の大きさの違いは自動で合わせますが、それ以外の拡大・縮小は合わないことがあります（文字データのない図面）。大きく傾いたスキャン（2°くらいより大きい）も苦手です。そのときは「位置を手動で合わせる」で基準点を2〜3組選んでください</li>
         <li><b>Word・Excelなどの文書</b>：1行増えると後ろが全部ずれて、全部「変更」になります</li>
         <li>「移動」やページの組み合わせは<b>推測</b>です <small>（違っていたら画面で直せます）</small></li>
       </ul>
@@ -422,6 +436,25 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
         <button type="button" class="ghost" id="apCancel">やめる</button>
       </div>
     </div>
+    <div class="alignbox">
+      <button type="button" class="ghost" id="alOpen">位置を手動で合わせる（基準点）</button>
+      <span class="areainfo" id="alState">位置は自動で合わせます。自動でうまく合わないときに使います。</span>
+    </div>
+    <div class="alpanel" id="alPanel" hidden>
+      <p class="howto" style="margin:0 0 8px">旧版（左）と新版（右）で<b>同じ場所</b>（枠の角、記号、線の交わる所など）を、旧版 → 新版の順にクリックしてください。2組以上、できれば図面の離れた所に3組。だいたいの位置で大丈夫です（周りの図形を見て、細かい位置は自動で合わせます）。</p>
+      <div class="alpair">
+        <div class="alside"><b>旧版</b><div class="alwrap" id="alWrapO"><canvas id="alCvO" width="10" height="10"></canvas><div id="alMarksO"></div></div></div>
+        <div class="alside"><b>新版</b><div class="alwrap" id="alWrapN"><canvas id="alCvN" width="10" height="10"></canvas><div id="alMarksN"></div></div></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="primary" id="alOk" disabled>この合わせ方で比べる</button>
+        <button type="button" class="ghost" id="alUndo">最後の点を消す</button>
+        <button type="button" class="ghost" id="alAuto">自動に戻す</button>
+        <button type="button" class="ghost" id="alCancel">閉じる</button>
+      </div>
+      <div class="alinfo" id="alInfo"></div>
+      <canvas id="alPreview" width="10" height="10" hidden></canvas>
+    </div>
     <details>
       <summary>詳細設定</summary>
       <div class="adv">
@@ -449,6 +482,7 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
           <select id="align">
             <option value="1" selected>自動で合わせる</option>
             <option value="0">しない</option>
+            <option value="manual">手動（基準点で合わせる）</option>
           </select>
           <span class="hint">px の数値は 300dpi 基準で自動換算</span>
         </label>
@@ -926,7 +960,43 @@ function finish(d) {
 // ---------- 図形データでの比較（CAD 図面） ----------
 // 線・図形・文字を細かい点（約 0.1mm 間隔）に分けた点の集まりどうしを、位置で照合する。
 // 線の分け方や描く順番が違っても、同じ所に同じ線があれば点は重なるので「変更なし」になる
-function makeGrid(x, y, n, cell) {
+// 点を cell 四方のますに分けて引けるようにする（版5.4で高速化：整数のますの番号を基数ソートし、ますの表は配列のハッシュ表）
+// org：ますの原点と大きさ（旧版・新版で同じものを使うと、ますの番号をそのまま突き合わせられる）
+function gridOrigin(xs, ys, cell) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let a = 0; a < xs.length; a++) { const X = xs[a], Y = ys[a]; for (let i = 0; i < X.length; i++) { const x = X[i], y = Y[i]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  if (!(x0 <= x1)) { x0 = y0 = x1 = y1 = 0; }
+  const NX = Math.floor((x1 - x0) / cell) + 4, NY = Math.floor((y1 - y0) / cell) + 4;
+  return { x0, y0, NX, NY, cell };
+}
+function makeGrid(x, y, n, cell, org) {
+  org = org || gridOrigin([x], [y], cell);
+  const { x0, y0, NX, NY } = org;
+  if (NX * NY >= 4294967000) return makeGridMap(x, y, n, cell);
+  const keys = new Uint32Array(n);
+  const inv = 1 / cell;
+  for (let i = 0; i < n; i++) keys[i] = (Math.floor((y[i] - y0) * inv) + 1) * NX + Math.floor((x[i] - x0) * inv) + 1;
+  // 基数ソート（下位16ビット → 上位16ビット）。同じますの点は元の順のまま並ぶ
+  const tmp = new Uint32Array(n), tk = new Uint32Array(n), idx = new Uint32Array(n), cnt = new Uint32Array(65537), cnt2 = new Uint32Array(65537);
+  for (let i = 0; i < n; i++) { const k = keys[i]; cnt[(k & 0xffff) + 1]++; cnt2[(k >>> 16) + 1]++; }
+  for (let b = 0; b < 65536; b++) { cnt[b + 1] += cnt[b]; cnt2[b + 1] += cnt2[b]; }
+  for (let i = 0; i < n; i++) { const k = keys[i], p = cnt[k & 0xffff]++; tmp[p] = i; tk[p] = k; }   // 並べ替えた番号を一緒に持ち、2回目を順に読めるようにする
+  for (let j = 0; j < n; j++) idx[cnt2[tk[j] >>> 16]++] = tmp[j];
+  let u = 0; for (let j = 0; j < n; j++) if (j === 0 || keys[idx[j]] !== keys[idx[j - 1]]) u++;
+  let bits = 10; while ((1 << bits) < u * 2) bits++;
+  const size = 1 << bits, hk = new Uint32Array(size).fill(0xffffffff), hs = new Uint32Array(size), hc = new Uint32Array(size), sh = 32 - bits;
+  for (let j = 0; j < n;) {
+    const k = keys[idx[j]]; let e = j + 1; while (e < n && keys[idx[e]] === k) e++;
+    let h = Math.imul(k, 0x9E3779B1) >>> sh; while (hk[h] !== 0xffffffff) h = (h + 1) & (size - 1);
+    hk[h] = k; hs[h] = j; hc[h] = e - j; j = e;
+  }
+  return { fast: true, keys, idx, hk, hs, hc, sh, mask: size - 1, NX, NY, x0, y0, cell, n };
+}
+function gridCell(G, k) {   // ますの番号 k の表の位置（無ければ -1）
+  let h = Math.imul(k, 0x9E3779B1) >>> G.sh;
+  for (;;) { const v = G.hk[h]; if (v === k) return h; if (v === 0xffffffff) return -1; h = (h + 1) & G.mask; }
+}
+function makeGridMap(x, y, n, cell) {   // 図面がとても大きく、ますの番号が 32 ビットに収まらないときの従来の方法
   const keys = new Float64Array(n), idx = new Uint32Array(n);
   for (let i = 0; i < n; i++) { keys[i] = Math.floor(y[i] / cell) * 1048576 + Math.floor(x[i] / cell); idx[i] = i; }
   idx.sort((a, b) => keys[a] - keys[b]);
@@ -934,9 +1004,20 @@ function makeGrid(x, y, n, cell) {
   for (let j = 0; j < n; j++) { const k = keys[idx[j]]; if (j === 0 || keys[idx[j - 1]] !== k) start.set(k, j); }
   return { keys, idx, start, cell, n };
 }
-// (x, y) から r 以内の点ごとに fn(i, 距離²) を呼ぶ。fn が true を返したら打ち切る
+// (x, y) から r 以内の点ごとに fn(i) を呼ぶ。fn が true を返したら打ち切る
 function eachNear(G, x, y, r, fn) {
-  const c = G.cell, x0 = Math.floor((x - r) / c), x1 = Math.floor((x + r) / c), y0 = Math.floor((y - r) / c), y1 = Math.floor((y + r) / c);
+  const c = G.cell;
+  if (G.fast) {
+    let gx0 = Math.floor((x - r - G.x0) / c) + 1, gx1 = Math.floor((x + r - G.x0) / c) + 1, gy0 = Math.floor((y - r - G.y0) / c) + 1, gy1 = Math.floor((y + r - G.y0) / c) + 1;
+    if (gx0 < 0) gx0 = 0; if (gy0 < 0) gy0 = 0; if (gx1 > G.NX - 1) gx1 = G.NX - 1; if (gy1 > G.NY - 1) gy1 = G.NY - 1;
+    const idx = G.idx, hs = G.hs, hc = G.hc;
+    for (let cy = gy0; cy <= gy1; cy++) for (let cx = gx0; cx <= gx1; cx++) {
+      const h = gridCell(G, cy * G.NX + cx); if (h < 0) continue;
+      for (let j = hs[h], e = j + hc[h]; j < e; j++) if (fn(idx[j])) return true;
+    }
+    return false;
+  }
+  const x0 = Math.floor((x - r) / c), x1 = Math.floor((x + r) / c), y0 = Math.floor((y - r) / c), y1 = Math.floor((y + r) / c);
   for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
     const k = cy * 1048576 + cx, s0 = G.start.get(k);
     if (s0 === undefined) continue;
@@ -946,27 +1027,60 @@ function eachNear(G, x, y, r, fn) {
   }
   return false;
 }
-function vdiff(d) {
+function vdiffCore(d, qO, qN) {   // qO・qN：調べる点の印（null なら全部）。印の無い点は、旧版と新版でまったく同じ並びだった点
   const { ox, oy, oc, ok, nx, ny, nc, nk, tol, tolT, R, sp } = d;
   const tolF = d.tolF || tol, fs = d.fs || sp;   // 塗りの中の点（K=2、約1mm間隔）用の許容
   const no = ox.length, nn = nx.length, cell = Math.max(tol, sp);
-  const GO = makeGrid(ox, oy, no, cell), GN = makeGrid(nx, ny, nn, cell);
+  const org = gridOrigin([ox, nx], [oy, ny], cell), GO = makeGrid(ox, oy, no, cell, org), GN = makeGrid(nx, ny, nn, cell, org);
   const tolOf = (k) => (k === 2 ? tolF : k === 1 ? tolT : tol);
   // 削除：旧版の線（または塗り）の点の近くに、新版の同じ種類の点が無い。追加はその逆（文字は文字の比較に任せる）
-  const unmatched = (ax, ay, ak, n, G, bx, by, bk) => {
+  const unmatched = (ax, ay, ak, n, G, bx, by, bk, GA, q) => {
     const out = new Uint8Array(n);
+    if (G.fast && GA && GA.fast) {
+      // 版5.4：同じますの点どうしを先に調べる（変わっていない所はほとんどここで見つかる）。見つからない点だけ周りのますまで探す
+      const idxA = GA.idx, keysA = GA.keys, idxB = G.idx, qm = q;
+      for (let j = 0; j < GA.n;) {
+        const k = keysA[idxA[j]]; let e = j + 1; while (e < GA.n && keysA[idxA[e]] === k) e++;
+        const hb = gridCell(G, k), s0 = hb < 0 ? 0 : G.hs[hb], e0 = hb < 0 ? 0 : s0 + G.hc[hb];
+        for (let q = j; q < e; q++) {
+          const i = idxA[q], kk = ak[i]; if (kk === 1 || (qm && !qm[i])) continue;
+          const x = ax[i], y = ay[i], t = tolOf(kk), t2 = t * t;
+          let found = false;
+          for (let m = s0; m < e0; m++) { const jj = idxB[m]; if (bk[jj] === kk) { const dx = bx[jj] - x, dy = by[jj] - y; if (dx * dx + dy * dy <= t2) { found = true; break; } } }
+          if (!found && !eachNear(G, x, y, t, (jj) => bk[jj] === kk && (bx[jj] - x) ** 2 + (by[jj] - y) ** 2 <= t2)) out[i] = 1;
+        }
+        j = e;
+      }
+      return out;
+    }
     for (let i = 0; i < n; i++) {
-      const kk = ak[i]; if (kk === 1) continue;
+      const kk = ak[i]; if (kk === 1 || (q && !q[i])) continue;
       const x = ax[i], y = ay[i], t = tolOf(kk), t2 = t * t;
       if (!eachNear(G, x, y, t, (j) => bk[j] === kk && (bx[j] - x) ** 2 + (by[j] - y) ** 2 <= t2)) out[i] = 1;
     }
     return out;
   };
-  const rem = unmatched(ox, oy, ok, no, GN, nx, ny, nk), add = unmatched(nx, ny, nk, nn, GO, ox, oy, ok);
+  const rem = unmatched(ox, oy, ok, no, GN, nx, ny, nk, GO, qO), add = unmatched(nx, ny, nk, nn, GO, ox, oy, ok, GN, qN);
   // 色の変更：同じ所に同じ種類（線・文字・塗り）の点があるのに、同じ色の点が無いもの
   const rec = new Uint8Array(no);
+  const sameHere = new Uint8Array(no);   // 版5.4：同じますに同じ色・同じ種類の点がある（色は変わっていない）点を先に印す
+  if (GO.fast && GN.fast) {
+    for (let j = 0; j < GO.n;) {
+      const k = GO.keys[GO.idx[j]]; let e = j + 1; while (e < GO.n && GO.keys[GO.idx[e]] === k) e++;
+      const hb = gridCell(GN, k);
+      if (hb >= 0) {
+        const s0 = GN.hs[hb], e0 = s0 + GN.hc[hb];
+        for (let q = j; q < e; q++) {
+          const i = GO.idx[q]; if (rem[i] || (qO && !qO[i])) continue;
+          const x = ox[i], y = oy[i], a = oc[i], kk = ok[i], tt = tolOf(kk), tt2 = tt * tt;
+          for (let m = s0; m < e0; m++) { const jj = GN.idx[m]; if (nk[jj] === kk && nc[jj] === a) { const dx = nx[jj] - x, dy = ny[jj] - y; if (dx * dx + dy * dy <= tt2) { sameHere[i] = 1; break; } } }
+        }
+      }
+      j = e;
+    }
+  }
   for (let i = 0; i < no; i++) {
-    if (rem[i]) continue;
+    if (rem[i] || sameHere[i] || (qO && !qO[i])) continue;
     const x = ox[i], y = oy[i], a = oc[i], kk = ok[i], tt = tolOf(kk), tt2 = tt * tt;
     let any = false, same = false, bd = Infinity, b = 0;
     eachNear(GN, x, y, tt, (j) => {
@@ -985,32 +1099,77 @@ function vdiff(d) {
   // 既存の線に重ねて描いた線（版5.2）：
   //  ① 同じ所に、旧版には無い色の線が増え、旧版の色の線も残っている（黒い線の上に赤い線を重ねた）
   //  ② 同じ色の線が、同じ所で旧版のほぼ倍の密度になった（同じ線の重ね描き）
-  const dup = new Uint8Array(nn), os = d.os, ns = d.ns;
+  const dup = new Uint8Array(nn), os = d.os, ns = d.ns; let denseOff = 0;
   if (os && ns) {
     // 線（塗りの縁・文字は除く）の点の数と色を、tol 四方のますごとに数える（速さのため、自前のハッシュ表）
-    const C2 = 2 * tol;   // 1つのますだけを見る（周りのますまで見ると重い図面で遅くなるため）
-    const mkTable = (n) => { let size = 1024; while (size < n * 2) size <<= 1; return { size, mask: size - 1, kx: new Int32Array(size).fill(-2147483648), ky: new Int32Array(size), cnt: new Int32Array(size), col: new Int32Array(size) }; };
-    const slot = (T, x, y, ins) => {
-      let h = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) & T.mask;
+    // 版5.4：点ごとにハッシュ表へ入れると重い図面で遅いので、並べ替え済みのますの並び（GO・GN）を使い、ますごとに1回だけ入れる。
+    // 大きいます（線の点を数えるます）は、小さいます 2×2 をまとめたもの（旧版と新版で同じ原点）
+    const mkTable = (n) => { let size = 1024; while (size < n * 2) size <<= 1; return { size, mask: size - 1, kk: new Uint32Array(size).fill(0xffffffff), cnt: new Int32Array(size), col: new Int32Array(size) }; };
+    const slot = (T, k, ins) => {
+      let h = Math.imul(k, 0x9E3779B1) & T.mask;
       for (;;) {
-        if (T.kx[h] === -2147483648) { if (!ins) return -1; T.kx[h] = x; T.ky[h] = y; return h; }
-        if (T.kx[h] === x && T.ky[h] === y) return h;
+        const v = T.kk[h];
+        if (v === 0xffffffff) { if (!ins) return -1; T.kk[h] = k; return h; }
+        if (v === k) return h;
         h = (h + 1) & T.mask;
       }
     };
-    const build = (X, Y, Kd, S, Cc, H) => { const T = mkTable(X.length); for (let i = 0; i < X.length; i++) { if (Kd[i] !== 0 || !S[i]) continue; const h = slot(T, Math.floor(X[i] / C2), Math.floor(Y[i] / C2), true); T.cnt[h]++; T.col[h] |= 1 << Cc[i]; if (H) H[i] = h; } return T; };
-    const HN = new Int32Array(nn).fill(-1);
-    const TO = build(ox, oy, ok, os, oc, null), TN = build(nx, ny, nk, ns, nc, HN);
+    const fastG = GO.fast && GN.fast, NX = GO.NX, NX2 = (NX >> 1) + 2;
+    const superOf = (k) => (Math.floor(k / NX) >> 1) * NX2 + ((k % NX) >> 1);
+    const C2 = 2 * cell;
+    const build = (G, X, Y, Kd, S, Cc, H) => {
+      const T = mkTable(fastG ? G.hk.length : X.length);
+      if (fastG) {
+        const idx = G.idx, keys = G.keys;
+        for (let j = 0, h = -1, prev = -1; j < G.n; j++) {
+          const i = idx[j], k = keys[i];
+          if (k !== prev) { prev = k; h = -1; }
+          if (Kd[i] !== 0 || !S[i]) continue;
+          if (h < 0) h = slot(T, superOf(k), true);
+          T.cnt[h]++; T.col[h] |= 1 << Cc[i]; if (H) H[i] = h;
+        }
+      } else for (let i = 0; i < X.length; i++) {
+        if (Kd[i] !== 0 || !S[i]) continue;
+        const h = slot(T, ((Math.floor(Y[i] / C2) & 0xffff) << 16 | (Math.floor(X[i] / C2) & 0xffff)) >>> 0, true); T.cnt[h]++; T.col[h] |= 1 << Cc[i]; if (H) H[i] = h;
+      }
+      return T;
+    };
+    const HN = new Int32Array(nn).fill(-1), HO = new Int32Array(no).fill(-1);
+    const TO = build(GO, ox, oy, ok, os, oc, HO), TN = build(GN, nx, ny, nk, ns, nc, HN);
+    const near = fastG ? [-NX2 - 1, -NX2, -NX2 + 1, -1, 0, 1, NX2 - 1, NX2, NX2 + 1] : [-65537, -65536, -65535, -1, 0, 1, 65535, 65536, 65537];
     // ますごとに一度だけ判定し（点ごとに調べると重い図面で遅い）、当たったますの点だけ印を付ける
     const flag = new Int32Array(TN.size); let any = false;
     for (let h = 0; h < TN.size; h++) {
       const cN = TN.cnt[h]; if (!cN) continue;
-      const ho = slot(TO, TN.kx[h], TN.ky[h], false); if (ho < 0) continue;
+      const ho = slot(TO, TN.kk[h], false); if (ho < 0) continue;
       const cO = TO.cnt[ho], oCols = TO.col[ho], nCols = TN.col[h];
       let f = 0;
       if (cN >= cO * 1.7 && cN - cO >= 3) f = -1;                 // 同じ所で密度がほぼ倍（同じ線の重ね描き）
       else if (oCols & nCols) f = nCols & ~oCols;                   // 旧版の色が残ったまま、新しい色の線が重なった
+      if (f) {
+        // 当たったますだけ、周りの 3×3 ますでも確かめる（位置合わせで点がますの境目をまたいでずれても誤って当たらないように）
+        let sO = 0, sN = 0, cOs = 0;
+        for (const dd of near) {
+          const kq = (TN.kk[h] + dd) >>> 0, a1 = slot(TO, kq, false), b1 = slot(TN, kq, false);
+          if (a1 >= 0) { sO += TO.cnt[a1]; cOs |= TO.col[a1]; } if (b1 >= 0) sN += TN.cnt[b1];
+        }
+        if (f === -1) { if (!(sN >= sO * 1.7 && sN - sO >= 6)) f = 0; }   // 周りのますでも密度が増えているか（安く絞り込む）
+        else f &= ~cOs;
+      }
       if (f) { flag[h] = f; any = true; }
+    }
+    // 同じ色の線の「密度が倍」の所が図面じゅうに広く出たときは、線を重ねた変更ではなく、全体のわずかなずれ（出し直し）で
+    // ますの数え方がずれただけと見なし、この判定（同じ色の重ね描き）だけを取りやめる（版5.4。別の色を重ねた判定は残す）
+    // 広がりは、約20mm 四方の区画のうち、密度が倍の所を含む区画の数で見る（線を1本重ねた程度なら数区画〜数十区画に収まる）
+    let dense = 0; const blocks = new Set(), BS = Math.max(1, Math.round(20 * 72 / 25.4 / C2));
+    for (let h = 0; h < TN.size; h++) if (flag[h] === -1) {
+      dense++; const k = TN.kk[h];
+      if (fastG) blocks.add(Math.floor(Math.floor(k / NX2) / BS) * 100000 + Math.floor((k % NX2) / BS)); else blocks.add(Math.floor((k >>> 16) / BS) * 100000 + Math.floor((k & 0xffff) / BS));
+    }
+    if (dense > 200 && blocks.size > 60) {
+      for (let h = 0; h < TN.size; h++) if (flag[h] === -1) flag[h] = 0;
+      denseOff = dense;
+      any = flag.some((v) => v !== 0);
     }
     if (any) for (let i = 0; i < nn; i++) {
       const h = HN[i]; if (h < 0 || add[i] || !flag[h]) continue;
@@ -1030,7 +1189,64 @@ function vdiff(d) {
     return out;
   };
   const r1 = prune(rem, ox, oy, GO, ok), a1 = prune(add, nx, ny, GN, nk), c1 = prune(rec, ox, oy, GO, ok), d1 = prune(dup, nx, ny, GN, nk);
-  post({ id: d.id, rem: r1.buffer, add: a1.buffer, rec: c1.buffer, dup: d1.buffer }, [r1.buffer, a1.buffer, c1.buffer, d1.buffer]);
+  return { rem: r1, add: a1, rec: c1, dup: d1, denseOff };
+}
+// 版5.4：重い図面の高速化。旧版と新版で「点の並びがまったく同じ所」（同じCADから出し直して変わらなかった線など）を先に見つけ、
+// 照合は変わったかもしれない点の周り（8pt 四方のます＋周りのます）だけで行う。まったく同じ所が少ないとき（全体がずれた等）は従来どおり全体で照合する。
+// 並びの区切りは点の値だけで決める（内容で区切る）ので、途中に線が足されても、その後ろの同じ並びは同じ区切りになる。同じと見なすのは点を1つずつ確かめてから。
+function vdiff(d) {
+  const { ox, oy, oc, ok, nx, ny, nc, nk } = d, no = ox.length, nn = nx.length, os = d.os, ns = d.ns;
+  const t0 = Date.now();
+  const bits = (a) => new Uint32Array(a.buffer, a.byteOffset, a.length);
+  const oxb = bits(ox), oyb = bits(oy), nxb = bits(nx), nyb = bits(ny);
+  const chunks = (xb, yb, c, k, st, n) => {   // 区切り（平均約64点）と、区切りごとの値
+    const start = [], key = []; let h1 = 2166136261, h2 = 0, s0 = 0;
+    for (let i = 0; i < n; i++) {
+      const v = (Math.imul(xb[i] ^ Math.imul(yb[i], 0x85ebca6b), 0xc2b2ae35) ^ (c[i] << 8) ^ (k[i] << 16) ^ ((st ? st[i] : 0) << 20)) >>> 0; h1 = Math.imul(h1 ^ v, 16777619); h2 = (Math.imul(h2 + v, 0x9E3779B1) ^ (h2 >>> 15)) >>> 0;
+      if (((v >>> 9) & 63) === 0 || i === n - 1) { start.push(s0); key.push((h1 >>> 0) * 2097152 + (h2 >>> 11)); s0 = i + 1; h1 = 2166136261; h2 = 0; }
+    }
+    start.push(n); return { start, key };
+  };
+  const CO = chunks(oxb, oyb, oc, ok, os, no), CN = chunks(nxb, nyb, nc, nk, ns, nn);
+  const map = new Map(); for (let a = 0; a < CO.key.length; a++) { const k = CO.key[a]; const l = map.get(k); if (l) l.push(a); else map.set(k, [a]); }
+  const qO = new Uint8Array(no).fill(1), qN = new Uint8Array(nn).fill(1); let same = 0;
+  for (let b = 0; b < CN.key.length; b++) {
+    const l = map.get(CN.key[b]); if (!l) continue;
+    const bs = CN.start[b], bl = CN.start[b + 1] - bs;
+    for (let u = 0; u < l.length; u++) {
+      const a = l[u]; if (a < 0) continue;
+      const as = CO.start[a], al = CO.start[a + 1] - as; if (al !== bl) continue;
+      let eq = true;
+      for (let t = 0; t < al; t++) { const i = as + t, j = bs + t; if (oxb[i] !== nxb[j] || oyb[i] !== nyb[j] || oc[i] !== nc[j] || ok[i] !== nk[j] || (os && ns && os[i] !== ns[j])) { eq = false; break; } }
+      if (!eq) continue;
+      qO.fill(0, as, as + al); qN.fill(0, bs, bs + bl); same += al + bl; l[u] = -1; break;
+    }
+  }
+  const nq = no + nn - same;
+  if (nq > 0.2 * (no + nn)) {   // まったく同じ所が8割より少ない：全体で照合（同じ所の点は調べる側から外すだけ）
+    const r = vdiffCore(d, qO, qN);
+    post({ id: d.id, rem: r.rem.buffer, add: r.add.buffer, rec: r.rec.buffer, dup: r.dup.buffer, stat: { same, total: no + nn, sub: no + nn, ms: Date.now() - t0, denseOff: r.denseOff } }, [r.rem.buffer, r.add.buffer, r.rec.buffer, r.dup.buffer]);
+    return;
+  }
+  // 調べる点のある 8pt のますと、その周り 3×3 のますにある点だけを取り出して照合する
+  const CC = 8, og = gridOrigin([ox, nx], [oy, ny], CC), MW = og.NX, hot = new Uint8Array(og.NX * og.NY);
+  const cx = (x) => Math.floor((x - og.x0) / CC) + 1, cy = (y) => Math.floor((y - og.y0) / CC) + 1;
+  const mark = (X, Y, q, n) => { let prev = -1; for (let i = 0; i < n; i++) if (q[i]) { const a = cx(X[i]), b = cy(Y[i]), k = b * MW + a; if (k === prev) continue; prev = k; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) hot[k + dy * MW + dx] = 1; } };
+  mark(ox, oy, qO, no); mark(nx, ny, qN, nn);
+  const pick = (X, Y, n) => {
+    const ix = new Uint32Array(n), inv = 1 / CC, x0 = og.x0, y0 = og.y0; let m = 0;
+    for (let i = 0; i < n; i++) if (hot[(Math.floor((Y[i] - y0) * inv) + 1) * MW + Math.floor((X[i] - x0) * inv) + 1]) ix[m++] = i;
+    return ix.slice(0, m);
+  };
+  const IO = pick(ox, oy, no), IN = pick(nx, ny, nn);
+  const sub = (A, I, C) => { const o = new C(I.length); for (let j = 0; j < I.length; j++) o[j] = A[I[j]]; return o; };
+  const d2 = { ...d, ox: sub(ox, IO, Float32Array), oy: sub(oy, IO, Float32Array), oc: sub(oc, IO, Uint8Array), ok: sub(ok, IO, Uint8Array),
+    nx: sub(nx, IN, Float32Array), ny: sub(ny, IN, Float32Array), nc: sub(nc, IN, Uint8Array), nk: sub(nk, IN, Uint8Array),
+    os: os ? sub(os, IO, Uint8Array) : os, ns: ns ? sub(ns, IN, Uint8Array) : ns };
+  const r = vdiffCore(d2, sub(qO, IO, Uint8Array), sub(qN, IN, Uint8Array));
+  const back = (m, I, n) => { const o = new Uint8Array(n); for (let j = 0; j < I.length; j++) if (m[j]) o[I[j]] = 1; return o; };
+  const rem = back(r.rem, IO, no), add = back(r.add, IN, nn), rec = back(r.rec, IO, no), dup = back(r.dup, IN, nn);
+  post({ id: d.id, rem: rem.buffer, add: add.buffer, rec: rec.buffer, dup: dup.buffer, stat: { same, total: no + nn, sub: IO.length + IN.length, ms: Date.now() - t0, denseOff: r.denseOff } }, [rem.buffer, add.buffer, rec.buffer, dup.buffer]);
 }
 // 保存しておいた旗配列から全体図の画像だけを作り直す（ページの切り替え用）
 function paint(d) {
@@ -1435,14 +1651,15 @@ function findRegions(removed, added, w, h, p, recolor) {
     const res = await call({ cmd: 'vdiff', ox: VO.x, oy: VO.y, oc: VO.c, ok: VO.k, nx: VN.x, ny: VN.y, nc: VN.c, nk: VN.k,
       tol, tolT, R: 2 * tol + sp, sp, tolF: Math.max(tol, 0.75 * FILL_STEP), fs: FILL_STEP, os: VO.s, ns: VN.s });
     if (state.cancel) throw new Error('CANCEL');
-    const put = (x, y, bit) => {
-      const px = Math.floor(x * s), py = Math.floor(y * s);
-      if (px >= 0 && py >= 0 && px < dw && py < dh) flags[py * dw + px] |= bit;
-    };
+    window.__zdcStat = res.stat;
     const rem = new Uint8Array(res.rem), add = new Uint8Array(res.add), rec = new Uint8Array(res.rec), dup = new Uint8Array(res.dup);
     for (let i = 0; i < dup.length; i++) if (dup[i]) add[i] = 1;   // 重ね描きの線は「追加」として示す
-    for (let i = 0; i < VO.x.length; i++) { put(VO.x[i], VO.y[i], 1 | (rem[i] ? 4 : 0) | (rec[i] ? 8 : 0)); }
-    for (let i = 0; i < VN.x.length; i++) { put(VN.x[i], VN.y[i], 1 | (add[i] ? 2 : 0)); }
+    {
+      const X = VO.x, Y = VO.y;
+      for (let i = 0; i < X.length; i++) { const px = Math.floor(X[i] * s), py = Math.floor(Y[i] * s); if (px >= 0 && py >= 0 && px < dw && py < dh) flags[py * dw + px] |= 1 | (rem[i] ? 4 : 0) | (rec[i] ? 8 : 0); }
+      const X2 = VN.x, Y2 = VN.y;
+      for (let i = 0; i < X2.length; i++) { const px = Math.floor(X2[i] * s), py = Math.floor(Y2[i] * s); if (px >= 0 && py >= 0 && px < dw && py < dh) flags[py * dw + px] |= 1 | (add[i] ? 2 : 0); }
+    }
     // 全体図の下絵（文字も含めて見えるよう、旧版・新版を表示用の解像度で描く）
     prog('全体図を描いています…', 70);
     const TW = 8192, TH = 4096, Td = T.identity ? null : scaleT(T, 1 / k);
@@ -1461,12 +1678,17 @@ function findRegions(removed, added, w, h, p, recolor) {
     const styleNotes = (regions) => {
       const CELL = 40;   // 表示の画素で 40 ごとのます
       const idx = new Map();
-      regions.forEach((g, r) => { for (let cy = Math.floor(g.y / CELL); cy <= Math.floor((g.y + g.h) / CELL); cy++) for (let cx = Math.floor(g.x / CELL); cx <= Math.floor((g.x + g.w) / CELL); cx++) { const k2 = cy * 100000 + cx; (idx.get(k2) || idx.set(k2, []).get(k2)).push(r); } });
+      const MW = Math.ceil(dw / CELL) + 1, MH = Math.ceil(dh / CELL) + 1, mask = new Uint8Array(MW * MH);   // 変更箇所のあるますの印（無いますの点はすぐ飛ばす）
+      regions.forEach((g, r) => { for (let cy = Math.floor(g.y / CELL); cy <= Math.floor((g.y + g.h) / CELL); cy++) for (let cx = Math.floor(g.x / CELL); cx <= Math.floor((g.x + g.w) / CELL); cx++) { const k2 = cy * 100000 + cx; (idx.get(k2) || idx.set(k2, []).get(k2)).push(r); if (cx >= 0 && cy >= 0 && cx < MW && cy < MH) mask[cy * MW + cx] = 1; } });
+      let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;   // 変更箇所全体の外枠（pt）。外の点はすぐ飛ばす
+      for (const g of regions) { bx0 = Math.min(bx0, g.x / s); by0 = Math.min(by0, g.y / s); bx1 = Math.max(bx1, (g.x + g.w) / s); by1 = Math.max(by1, (g.y + g.h) / s); }
       const st = regions.map(() => ({ oc: new Set(), oa: new Set(), nc: new Set(), na: new Set(), fill: 0, dup: 0, addAll: 0, remAll: 0 }));
       // 1回のなめ方で、線の種類・塗りの変化・重ね描き・追加と削除の数をまとめて数える
       const scan = (V, isOld) => {
         for (let i = 0; i < V.x.length; i++) {
           const k = V.k[i]; if (k === 1) continue;
+          { const x = V.x[i], y = V.y[i]; if (x < bx0 || x > bx1 || y < by0 || y > by1) continue;
+            const mx = Math.floor(x * s / CELL), my = Math.floor(y * s / CELL); if (mx < 0 || my < 0 || mx >= MW || my >= MH || !mask[my * MW + mx]) continue; }
           const chg = isOld ? rem[i] : add[i], fillChg = k === 2 && (chg || (isOld && rec[i])), dp = !isOld && dup[i];
           if (k === 0 && !V.s[i] && !chg) continue;
           if (k === 2 && !fillChg) continue;
@@ -1491,7 +1713,7 @@ function findRegions(removed, added, w, h, p, recolor) {
         if (q.dup >= 3 && !q.remAll && q.dup >= q.addAll * 0.7 && !g.notes.includes('塗りの変更')) g.notes.push('既存の線に重ねて描いた線');
       });
     };
-    return { nOld: VO.x.length, nNew: VN.x.length, removed: rem.reduce((a, b) => a + b, 0), added: add.reduce((a, b) => a + b, 0), recolor: rec.reduce((a, b) => a + b, 0), styleNotes };
+    return { nOld: VO.x.length, nNew: VN.x.length, removed: rem.reduce((a, b) => a + b, 0), added: add.reduce((a, b) => a + b, 0), recolor: rec.reduce((a, b) => a + b, 0), styleNotes, denseOff: res.stat && res.stat.denseOff };
   }
   // ---------- 図形データの取り出し（CAD 図面） ----------
   // PDF の描画命令から、線・図形の輪郭を sp [pt] 間隔の点に、文字を 1 文字 1 点にする（座標は表示用の pt）
@@ -1990,8 +2212,11 @@ function findRegions(removed, added, w, h, p, recolor) {
     const aw = Math.ceil(io.wPt * A), ah = Math.ceil(io.hPt * A), anw = Math.ceil(inew.wPt * A), anh = Math.ceil(inew.hPt * A);
     const useText = $('textcmp').value === '1' && kind === 'cad' && io.items.length && inew.items.length;
     let Tt = null, how = '';
-    if ($('align').value === '1' && useText) Tt = textAlign(io.items, inew.items, io.wPt / 2, io.hPt / 2);
-    const needEstimate = $('align').value === '1' && !Tt;
+    const manual = $('align').value === 'manual' && state.manualT ? state.manualT : null;   // 手動の基準点で求めた変換（pt）
+    const alv = $('align').value === 'manual' && !manual ? '1' : $('align').value;      // 基準点がまだ無いときは自動
+    if (manual) { Tt = manual; }
+    else if (alv === '1' && useText) Tt = textAlign(io.items, inew.items, io.wPt / 2, io.hPt / 2);
+    const needEstimate = alv === '1' && !Tt;
     const [ra, rb] = await Promise.all([renderRect(state.old, PO(pageNo), A, 0, 0, aw, ah), renderRect(state.neu, PN(pageNo), A, 0, 0, anw, anh)]);
     const ga = grayOf(ra.ctx, aw, ah).gray, gb = grayOf(rb.ctx, anw, anh).gray;
     ra.cv.width = rb.cv.width = 0;
@@ -1999,7 +2224,7 @@ function findRegions(removed, added, w, h, p, recolor) {
       p: { kind, blur, threshold: +$('threshold').value || 0, estimate: needEstimate, scales: paperScales(io, inew) } }, [ga.buffer, gb.buffer]);
     let T;
     if (Tt) {
-      how = '（文字の位置から）';
+      how = manual ? '（手動の基準点で）' : '（文字の位置から）';
       T = scaleT(Tt, S);
       const long = Math.max(W, H);
       if (Math.max(Math.abs(T.tx), Math.abs(T.ty)) < 0.5 && Math.max(Math.abs(T.th), Math.abs(T.sc - 1)) * long / 2 < 0.5) T = { identity: true };
@@ -2022,6 +2247,7 @@ function findRegions(removed, added, w, h, p, recolor) {
     let ntiles = 0, vecInfo = null;
     if (useVec) {
       vecInfo = await vectorCompare(pageNo, T, S, k, D, dw, dh, flags, prog);
+      if (vecInfo.denseOff) warn.push(`${pname(pageNo)}は、同じ色の線の重なりが図面全体に広く出たため（全体のわずかなずれが原因と見られます）、「既存の線に重ねて描いた線」の判定を取りやめました。ほかの変更は通常どおり調べています。`);
     } else {
       // --- タイル処理 ---
       const TH = Math.min(H, Math.max(k, Math.floor(4096 / k) * k));
@@ -3163,6 +3389,167 @@ function findRegions(removed, added, w, h, p, recolor) {
   };
   $('apCancel').onclick = () => { $('areaPanel').hidden = true; updateAreaInfo(); };
   $('areaPick').onclick = () => openAreaPanel();
+
+  // ---------- 手動の位置合わせ（版5.4） ----------
+  // 旧版・新版の同じ場所をだいたいクリックしてもらい、その周りの図形を突き合わせて（正規化相互相関）細かい位置を求める。
+  // 2組以上の点から「ずれ・回転・倍率」（相似変換）を最小二乗で求め、比較の位置合わせに使う（すべてのページに同じ変換）。
+  const AL = { pairs: [], pend: null, pages: null, view: null };
+  // 相似変換 old = s·R·new + b を点の組（pt）から求める。戻り値は比較で使う形 { th, sc, tx, ty, cx, cy }（pt）
+  function fitSimilarity(P, cx, cy) {
+    const n = P.length; let mox = 0, moy = 0, mnx = 0, mny = 0;
+    for (const p of P) { mox += p.o[0]; moy += p.o[1]; mnx += p.n[0]; mny += p.n[1]; }
+    mox /= n; moy /= n; mnx /= n; mny /= n;
+    let a = 0, b = 0, d = 0;
+    for (const p of P) { const nx = p.n[0] - mnx, ny = p.n[1] - mny, ox = p.o[0] - mox, oy = p.o[1] - moy; a += nx * ox + ny * oy; b += nx * oy - ny * ox; d += nx * nx + ny * ny; }
+    const sc = Math.hypot(a, b) / d, th = Math.atan2(b, a), c = Math.cos(th) * sc, sn = Math.sin(th) * sc;
+    const bx = mox - (c * mnx - sn * mny), by = moy - (sn * mnx + c * mny);
+    // old = sR(new - C) + C + t  →  t = b + sR·C − C
+    return { th, sc, cx, cy, tx: bx + (c * cx - sn * cy) - cx, ty: by + (sn * cx + c * cy) - cy };
+  }
+  function ncc(T, tw, th, I, iw, ih) {   // T を I の中で動かして、最もよく重なる位置（左上）と相関を返す
+    const n = tw * th; let tm = 0; for (let i = 0; i < n; i++) tm += T[i]; tm /= n;
+    let tv = 0; const Tc = new Float32Array(n); for (let i = 0; i < n; i++) { Tc[i] = T[i] - tm; tv += Tc[i] * Tc[i]; }
+    if (tv < n * 4) return null;   // 図形がほとんど無い（目印にならない）
+    const S1 = new Float64Array((iw + 1) * (ih + 1)), S2 = new Float64Array((iw + 1) * (ih + 1));
+    for (let y = 0; y < ih; y++) for (let x = 0; x < iw; x++) {
+      const v = I[y * iw + x], k = (y + 1) * (iw + 1) + x + 1;
+      S1[k] = v + S1[k - 1] + S1[k - iw - 1] - S1[k - iw - 2]; S2[k] = v * v + S2[k - 1] + S2[k - iw - 1] - S2[k - iw - 2];
+    }
+    const box = (S, x, y) => S[(y + th) * (iw + 1) + x + tw] - S[y * (iw + 1) + x + tw] - S[(y + th) * (iw + 1) + x] + S[y * (iw + 1) + x];
+    const W = iw - tw + 1, H = ih - th + 1, R = new Float32Array(W * H); let best = -2, bx = 0, by = 0;
+    for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
+      const s1 = box(S1, u, v), s2 = box(S2, u, v), iv = s2 - s1 * s1 / n; if (iv < 1e-6) { R[v * W + u] = -1; continue; }
+      let cr = 0; for (let y = 0; y < th; y++) { const ro = (v + y) * iw + u, to = y * tw; for (let x = 0; x < tw; x++) cr += Tc[to + x] * I[ro + x]; }
+      const r = cr / Math.sqrt(tv * iv); R[v * W + u] = r; if (r > best) { best = r; bx = u; by = v; }
+    }
+    const sub = (a, b2, c) => { const den = a - 2 * b2 + c; return Math.abs(den) < 1e-9 ? 0 : Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / den)); };
+    const fx = bx > 0 && bx < W - 1 ? sub(R[by * W + bx - 1], best, R[by * W + bx + 1]) : 0;
+    const fy = by > 0 && by < H - 1 ? sub(R[(by - 1) * W + bx], best, R[(by + 1) * W + bx]) : 0;
+    // 線の途中のように、ある向きに動かしても同じくらい重なる所は位置が1つに決まらない（目印にならない）
+    const at = (u, v) => (u >= 0 && v >= 0 && u < W && v < H ? R[v * W + u] : -1);
+    const amb = (k) => Math.max(at(bx - k, by), at(bx + k, by), at(bx, by - k), at(bx, by + k)) > 0.9 * best;
+    return { x: bx + fx, y: by + fy, r: best, amb };
+  }
+  async function patch(doc, pageNo, s, cxPt, cyPt, half, T) {   // (cx,cy) を中心に一辺 2·half px の濃さの配列（0〜255、線が大きい値）
+    const w = 2 * half, ox = Math.round(cxPt * s) - half, oy = Math.round(cyPt * s) - half;
+    const r = await renderRect(doc, pageNo, s, ox, oy, w, w, T ? scaleT(T, s) : undefined);
+    const g = grayOf(r.ctx, w, w).gray; r.cv.width = 0;
+    const out = new Float32Array(w * w); for (let i = 0; i < w * w; i++) out[i] = 255 - g[i];
+    // 少しぼかして、回転や線の太さの差があっても重なりやすくする
+    const b = new Float32Array(w * w);
+    for (let y = 1; y < w - 1; y++) for (let x = 1; x < w - 1; x++) { let a = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) a += out[(y + dy) * w + x + dx]; b[y * w + x] = a / 9; }
+    return { a: b, w, ox, oy };
+  }
+  // 1組の点を細かく合わせる。T（新版→旧版、pt）があれば新版をその変換で旧版の向きに描いてから突き合わせる
+  async function refinePair(p, T, srMm) {
+    const po = PO(AL.pageNo), pn = PN(AL.pageNo);
+    let guess = T ? toOldPt(T, p.cn[0], p.cn[1]) : p.cn;   // 新版の点（旧版の向きでの位置）
+    let res = null;
+    for (const [pxmm, tHalfMm, srch] of [[Math.min(4, 40 / srMm), Math.max(8, srMm * 1.2), srMm], [16, 4, 1.2]]) {
+      const s = pxmm * 25.4 / 72, th = Math.round(tHalfMm * pxmm), sr = Math.round(srch * pxmm);
+      const A = await patch(state.old, po, s, p.o[0], p.o[1], th);
+      // 新版：T があれば旧版の向きに描いた画像（座標は旧版の pt）、なければ新版そのもの
+      const B = T ? await patch(state.neu, pn, s, guess[0], guess[1], th + sr, T) : await patch(state.neu, pn, s, guess[0], guess[1], th + sr);
+      const m = ncc(A.a, A.w, A.w, B.a, B.w, B.w);
+      if (!m) return { ...p, n: p.cn, score: 0, note: '周りに図形が少なく、クリックした位置のまま使いました' };
+      if (m.amb(Math.max(2, Math.round(srch * pxmm * 0.6)))) return { ...p, n: T ? fromOldPt(T, guess[0], guess[1]) : guess, score: m.r, amb: true, note: '線の途中など、位置が1つに決まらない場所でした（枠の角や記号の上を選ぶと確かになります）' };
+      const dx = (m.x - sr) / s, dy = (m.y - sr) / s;   // 新版（の画像）で、旧版の点に当たる所のずれ（pt）
+      guess = [guess[0] + dx, guess[1] + dy]; res = m.r;
+      if (m.r < 0.3) return { ...p, n: T ? fromOldPt(T, guess[0], guess[1]) : guess, score: m.r, note: '周りの図形がよく似ておらず、合わせきれていない可能性があります' };
+    }
+    return { ...p, n: T ? fromOldPt(T, guess[0], guess[1]) : guess, score: res };
+  }
+  const alFmt = (T) => { const b = toOldPt(T, 0, 0); return `新版の左上を旧版の 横 ${(b[0] * MM / 72).toFixed(2)} mm・縦 ${(b[1] * MM / 72).toFixed(2)} mm に、回転 ${(T.th * 180 / Math.PI).toFixed(3)}°、倍率 ${(T.sc * 100).toFixed(2)}%`; };
+  function alDraw() {
+    for (const [side, el] of [['o', 'alMarksO'], ['n', 'alMarksN']]) {
+      const V = AL.view && AL.view[side]; if (!V) { $(el).innerHTML = ''; continue; }
+      const pts = AL.pairs.map((q, i) => [q[side === 'o' ? 'o' : 'cn'], i + 1]); if (AL.pend && side === 'o') pts.push([AL.pend, AL.pairs.length + 1]);
+      $(el).innerHTML = pts.map(([q, k]) => `<div class="alpt" style="left:${q[0] / V.w * 100}%;top:${q[1] / V.h * 100}%"><span>${k}</span></div>`).join('');
+    }
+    $('alWrapO').classList.toggle('next', !AL.pend); $('alWrapN').classList.toggle('next', !!AL.pend);
+    $('alOk').disabled = AL.pairs.length < 2;
+    if (!$('alInfo').classList.contains('busy')) {
+      $('alInfo').classList.remove('err');
+      $('alInfo').textContent = AL.pend ? `点 ${AL.pairs.length + 1}：新版（右）で同じ場所をクリックしてください。`
+        : AL.pairs.length < 2 ? `点 ${AL.pairs.length + 1}：旧版（左）の目印になる場所をクリックしてください（あと ${2 - AL.pairs.length} 組以上）。`
+        : `${AL.pairs.length} 組そろいました。もう1組足すと確かになります。よければ「この合わせ方で比べる」を押してください。`;
+    }
+  }
+  async function alOpen() {
+    if (!state.old || !state.neu) { $('alState').textContent = '先に旧版と新版のファイルを選んでください。'; return; }
+    AL.pageNo = +$('page').value || 1;
+    const sides = [['o', state.old, PO(AL.pageNo), 'alCvO'], ['n', state.neu, PN(AL.pageNo), 'alCvN']];
+    AL.view = {};
+    for (const [k, doc, no, id] of sides) {
+      const page = await doc.getPage(no), vp = page.getViewport({ scale: 1 });
+      const s = Math.min(900 / vp.width, 700 / vp.height, 3), w = Math.round(vp.width * s), h = Math.round(vp.height * s);
+      const r = await renderRect(doc, no, s, 0, 0, w, h); const cv = $(id); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(r.cv, 0, 0); r.cv.width = 0;
+      AL.view[k] = { w: vp.width, h: vp.height, s };
+    }
+    $('alPanel').hidden = false; $('alPreview').hidden = true; alDraw();
+    $('alPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  const alPt = (e, k) => { const b = $(k === 'o' ? 'alCvO' : 'alCvN').getBoundingClientRect(), V = AL.view[k];
+    return [Math.min(Math.max(0, (e.clientX - b.left) / b.width), 1) * V.w, Math.min(Math.max(0, (e.clientY - b.top) / b.height), 1) * V.h]; };
+  $('alWrapO').addEventListener('pointerdown', (e) => { if (!AL.view) return; AL.pend = alPt(e, 'o'); alDraw(); });
+  $('alWrapN').addEventListener('pointerdown', (e) => {
+    if (!AL.view) return;
+    if (!AL.pend) { $('alInfo').textContent = '先に旧版（左）で目印の場所をクリックしてください。'; return; }
+    AL.pairs.push({ o: AL.pend, cn: alPt(e, 'n') }); AL.pend = null; alDraw();
+  });
+  $('alUndo').onclick = () => { if (AL.pend) AL.pend = null; else AL.pairs.pop(); alDraw(); };
+  $('alCancel').onclick = () => { $('alPanel').hidden = true; };
+  $('alAuto').onclick = () => { state.manualT = null; $('align').value = '1'; AL.pairs = []; AL.pend = null; $('alPanel').hidden = true; $('alState').textContent = '位置は自動で合わせます。'; };
+  $('alOpen').onclick = () => alOpen();
+  async function alFit() {
+    const info = $('alInfo'); info.classList.add('busy'); info.classList.remove('err');
+    try {
+      const V = AL.view.o, cx = V.w / 2, cy = V.h / 2;
+      // ① クリックしたままの点で大まかな変換 → ② 各点を周りの図形で細かく合わせる → ③ 求め直す（もう1回くり返す）
+      const mmPerPx = Math.max(MM / 72 / AL.view.o.s, MM / 72 / AL.view.n.s);
+      let P = AL.pairs.map((q) => ({ o: q.o, cn: q.cn, n: q.cn }));
+      let T = fitSimilarity(P, cx, cy);
+      for (let it = 0; it < 2; it++) {
+        info.textContent = `細かい位置を合わせています…（${it + 1} / 2）`;
+        const out = [];
+        for (const q of P) out.push(await refinePair({ o: q.o, cn: it ? q.n : q.cn }, it ? T : null, it ? 3 : Math.max(6, 8 * mmPerPx)));
+        P = out;
+        // 目印にならなかった点は、確かな点が2組以上あれば計算から外す。3組以上なら、ずれの大きい点も外して求め直す
+        let use = P.filter((q) => !q.amb && !q.note); if (use.length < 2) use = P;
+        T = fitSimilarity(use, cx, cy);
+        while (use.length > 2) {
+          const e = use.map((q) => { const m = toOldPt(T, q.n[0], q.n[1]); return Math.hypot(m[0] - q.o[0], m[1] - q.o[1]) * MM / 72; });
+          const k = e.indexOf(Math.max(...e)); if (e[k] < 0.3) break;
+          use[k].note = use[k].note || 'ほかの点と合わないので計算から外しました'; use = use.filter((_, i) => i !== k); T = fitSimilarity(use, cx, cy);
+        }
+        for (const q of P) q.used = use.includes(q);
+      }
+      const res = P.map((q) => { const m = toOldPt(T, q.n[0], q.n[1]); return Math.hypot(m[0] - q.o[0], m[1] - q.o[1]) * MM / 72; });
+      AL.result = { T, P, res };
+      const notes = P.map((q, i) => q.note ? `点 ${i + 1}：${q.note}` : '').filter(Boolean);
+      info.textContent = `合わせ方：${alFmt(T)}\n基準点の残りのずれ：${res.map((r, i) => `点${i + 1} ${r.toFixed(2)}mm${P[i].used ? '' : '（計算に使わず）'}`).join('・')}${P.filter((q) => q.used).length === 2 ? '（使った点が2組だけなので、その点のずれは0になります）' : ''}${notes.length ? '\n' + notes.join('\n') : ''}\n下の重ね図で、赤（旧版）と青（新版）がぴったり重なって黒く見えれば合っています。`;
+      if (Math.max(...res.filter((_, i) => P[i].used)) > 0.3 || P.filter((q) => q.used).length < 2) info.classList.add('err');
+      await alPreview(T);
+      return T;
+    } finally { info.classList.remove('busy'); }
+  }
+  async function alPreview(T) {
+    const V = AL.view.o, s = V.s, w = Math.round(V.w * s), h = Math.round(V.h * s);
+    const [ro, rn] = await Promise.all([renderRect(state.old, PO(AL.pageNo), s, 0, 0, w, h), renderRect(state.neu, PN(AL.pageNo), s, 0, 0, w, h, scaleT(T, s))]);
+    const a = ro.ctx.getImageData(0, 0, w, h).data, b = rn.ctx.getImageData(0, 0, w, h), d = b.data;
+    for (let i = 0; i < d.length; i += 4) { const go = Math.min(a[i], a[i + 1], a[i + 2]), gn = Math.min(d[i], d[i + 1], d[i + 2]); d[i] = gn; d[i + 1] = Math.min(go, gn); d[i + 2] = go; d[i + 3] = 255; }
+    const cv = $('alPreview'); cv.width = w; cv.height = h; cv.getContext('2d').putImageData(b, 0, 0); cv.hidden = false; ro.cv.width = rn.cv.width = 0;
+  }
+  $('alOk').onclick = async () => {
+    $('alOk').disabled = true;
+    try {
+      const T = await alFit();
+      state.manualT = T; $('align').value = 'manual';
+      $('alState').textContent = `手動で合わせます（${alFmt(T)}）。すべてのページに同じ合わせ方を使います。${state.result ? '「比較する」を押し直してください。' : ''}`;
+    } catch (e) { console.error(e); $('alInfo').textContent = `合わせられませんでした：${e.message || e}`; $('alInfo').classList.add('err'); }
+    finally { $('alOk').disabled = AL.pairs.length < 2; }
+  };
+  $('align').addEventListener('change', () => { if ($('align').value === 'manual' && !state.manualT) alOpen(); });
 
   // 文字の変更一覧（版5.2）：枠ごとの注記に散らばっている文字の変更を、1件1行に並べ直して書き出す
   function textChangeRows() {
