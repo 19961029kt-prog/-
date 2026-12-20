@@ -1,5 +1,6 @@
 // ダミーのDXFからDWGを作る（検証用）。使い方：dxf2dwg in.dxf out.dwg [AC1015|AC1018|AC1024|AC1027|AC1032]
 // dwg2dxf モード：dxf2dwg --read in.dwg out.dxf
+// 切り分けモード（DWGを通さない）：dxf2dwg --dxf in.dxf out.dxf … acadrust でDXFを読んでそのままDXFに書く
 use acadrust::{DxfReader, DxfWriter, DwgWriter, DxfVersion};
 use acadrust::io::dwg::DwgReader;
 fn main() -> acadrust::Result<()> {
@@ -7,6 +8,11 @@ fn main() -> acadrust::Result<()> {
     if a[1] == "--read" {
         let doc = DwgReader::from_file(&a[2])?.read()?;
         eprintln!("{} entities", doc.entities().count());
+        DxfWriter::new(&doc).write_to_file(&a[3])?;
+        return Ok(());
+    }
+    if a[1] == "--dxf" {
+        let doc = DxfReader::from_file(&a[2])?.read()?;
         DxfWriter::new(&doc).write_to_file(&a[3])?;
         return Ok(());
     }
