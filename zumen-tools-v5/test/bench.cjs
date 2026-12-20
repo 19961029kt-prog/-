@@ -58,7 +58,7 @@ const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m
       await until(() => w.ZDC && w.ZDC.shell && d.querySelectorAll('.kind').length === 6, 30000, 'start');
       w.ZDC.shell.go('drawing');
       for (const [id, side] of [['fileOld', 'old'], ['fileNew', 'new']]) {
-        const f = new w.File([fs.readFileSync(path.join(BENCH, `${c.files || name}_${side}.pdf`))], `${c.files || name}_${side}.pdf`);
+        const ext = c.ext || 'pdf', f = new w.File([fs.readFileSync(path.join(BENCH, `${c.files || name}_${side}.${ext}`))], `${c.files || name}_${side}.${ext}`);
         const inp = d.getElementById(id); Object.defineProperty(inp, 'files', { value: [f], configurable: true }); inp.dispatchEvent(new w.Event('change'));
       }
       await until(() => !d.getElementById('run').disabled, 30000, 'load');
@@ -102,8 +102,10 @@ const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m
       const ix = (k) => head.indexOf(k);
       const rep = body.map((r) => ({ pageLabel: r[ix('ページ')], page: +((r[ix('ページ')] || '').match(/(\d+)\D*$/) || [0, 1])[1], kind: r[ix('種別')], x: +r[ix('x_mm')], y: +r[ix('y_mm')], w: +r[ix('幅_mm')], h: +r[ix('高さ_mm')], note: r[ix('内容（文字・注記の変更）')] }));
       const M = 2;
-      const found = c.truth.map((t) => rep.some((r) => (r.page === t.page) && inter(r, t, M)));
-      const fp = rep.filter((r) => !c.truth.some((t) => r.page === t.page && inter(r, t, 4)));
+      // 枠が正解の場所から 30mm を超えてはみ出すもの（ページの大半を囲む枠など）は「当たり」に数えず、誤検出に数える（版5.4の追加検証から）
+      const G = 30, tight = (r, t) => r.x >= t.x - G && r.y >= t.y - G && r.x + r.w <= t.x + t.w + G && r.y + r.h <= t.y + t.h + G;
+      const found = c.truth.map((t) => rep.some((r) => (r.page === t.page) && inter(r, t, M) && tight(r, t)));
+      const fp = rep.filter((r) => !c.truth.some((t) => r.page === t.page && inter(r, t, 4) && tight(r, t)));
       // 範囲の外の変更を出していないか：範囲だけ → 枠が範囲から 0.5mm を超えてはみ出す／除く → 枠の中心が除いた範囲の中。出してはいけない場所（forbid）に重なる枠も数える
       const A = c.area, E = 0.5;
       const outside = !A ? [] : rep.filter((r) => A.mode === 'in'
@@ -122,11 +124,11 @@ const inter = (a, b, m) => a.x - m < b.x + b.w && b.x - m < a.x + a.w && a.y - m
         console.log(`     差分レポート：${d.getElementById('pdfStatus').textContent}`);
       }
       if (process.env.CLOUD && rep.length) {   // 雲マーク付き注釈PDF（版5.3）を書き出して保存
-        const shaBefore = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(BENCH, `${c.files || name}_new.pdf`))).digest('hex');
+        const shaBefore = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(BENCH, `${c.files || name}_new.${c.ext || 'pdf'}`))).digest('hex');
       const before = w.__downloads.length, tc = Date.now(); d.getElementById('dlCloud').click();
         await until(() => w.__downloads.length > before || /作れません/.test(d.getElementById('pdfStatus').textContent), 120000, 'cloud');
         const t = w.__downloads.slice(before).find((x) => /\.pdf$/.test(x.name));
-        if (t) { fs.writeFileSync(path.join(OUT, name + '_cloud.pdf'), Buffer.from(await w.__blobs.get(t.href).arrayBuffer())); fs.writeFileSync(path.join(OUT, name + '_cloud.json'), JSON.stringify({ ...(w.__zdcLastCloud || {}), files: c.files || name, ms: Date.now() - tc, src_sha: require('crypto').createHash('sha256').update(fs.readFileSync(path.join(BENCH, `${c.files || name}_new.pdf`))).digest('hex'), src_sha_before: shaBefore })); console.log(`     雲マーク付きPDF：${d.getElementById('pdfStatus').textContent}`); }
+        if (t) { fs.writeFileSync(path.join(OUT, name + '_cloud.pdf'), Buffer.from(await w.__blobs.get(t.href).arrayBuffer())); fs.writeFileSync(path.join(OUT, name + '_cloud.json'), JSON.stringify({ ...(w.__zdcLastCloud || {}), files: c.files || name, ms: Date.now() - tc, src_sha: require('crypto').createHash('sha256').update(fs.readFileSync(path.join(BENCH, `${c.files || name}_new.${c.ext || 'pdf'}`))).digest('hex'), src_sha_before: shaBefore })); console.log(`     雲マーク付きPDF：${d.getElementById('pdfStatus').textContent}`); }
         else console.log(`     雲マーク付きPDF 失敗：${d.getElementById('pdfStatus').textContent}`);
       }
       const tb = d.getElementById('dlTextCsv');

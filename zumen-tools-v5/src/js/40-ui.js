@@ -17,7 +17,7 @@
     home: svg('<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/>'),
   };
   ui.MODES = [
-    { id: 'drawing', title: '図面（PDF）', short: '図面', when: 'CADから出した図面やスキャン図面。線や文字の追加・削除を、色を付けて重ねて見ます。', exts: ['.pdf'] },
+    { id: 'drawing', title: '図面（PDF・DXF）', short: '図面', when: 'CADから出した図面PDF・スキャン図面・CADの図面データ（DXF）。線や文字の追加・削除を、色を付けて重ねて見ます。', exts: ['.pdf', '.dxf'] },
     { id: 'pdftext', title: '文章のPDF', short: '文章PDF', when: '規程・仕様書・報告書など、文字が中心のPDF。文の追加・削除・書き換えを左右に並べて見ます。', exts: ['.pdf'] },
     { id: 'pdfslides', title: 'スライドのPDF', short: 'スライドPDF', when: '説明資料や会議資料をPDFにしたもの。ページの増減や入れ替えを合わせ、文字と見た目の違いを示します。', exts: ['.pdf'] },
     { id: 'word', title: 'Word', short: 'Word', when: '規程・手順書・報告書などのWord文書。段落と表の文字の違いを、どの見出しの中かと合わせて示します。', exts: ['.docx', '.docm'] },
@@ -25,7 +25,7 @@
     { id: 'ppt', title: 'PowerPoint', short: 'PowerPoint', when: '説明資料のPowerPoint。スライドの増減・並び替えを合わせ、文字・図形・画像の違いを示します。', exts: ['.pptx', '.pptm'] },
   ];
   ui.mode = (id) => ui.MODES.find((m) => m.id === id);
-  ui.modeForExt = (ext) => { ext = '.' + ext; if (ext === '.pdf') return null; const m = ui.MODES.find((x) => x.exts.includes(ext)); return m ? m.id : undefined; };
+  ui.modeForExt = (ext) => { ext = '.' + ext; if (ext === '.pdf' || ext === '.dxf' || ext === '.dwg') return null; const m = ui.MODES.find((x) => x.exts.includes(ext)); return m ? m.id : undefined; };
   ui.icoHtml = (id, cls) => `<span class="ico c-${id} ${cls || ''}">${ui.ICON[id]}</span>`;
 
   // ---------- 保存 ----------

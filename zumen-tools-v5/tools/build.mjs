@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '5.4', DATE = '2026-12-19';
+const VERSION = '5.5', DATE = '2026-12-19';
 const out = process.argv[2] || join(root, 'dist', `図面差分チェッカー_v${VERSION}.html`);
 const nm = (p) => join(root, 'node_modules', p);
 const rd = (p) => readFileSync(p, 'utf8');
@@ -30,6 +30,7 @@ main44 = once(main44, "      cMapUrl: new URL(`${PDFJS}cmaps/`, location.href).h
   if (a < 0 || b < 0) throw new Error('loadPdfLib が見つかりません');
   main44 = main44.slice(0, a) + '  function loadPdfLib() { return window.ZDC.env.loadPdfLib(); }   // 同梱の pdf-lib\n' + main44.slice(b + endMark.length);
 }
+main44 = once(main44, '  // @@DXF@@\n', rd(join(root, 'src', 'dxf.js')), 'DXF');   // 版5.5：DXF を読む
 for (const bad of ['PDFJS', 'vendor/']) if (main44.includes(bad)) throw new Error('置き換え漏れ: ' + bad);
 
 // ---------- 同梱する部品 ----------
@@ -64,7 +65,7 @@ ${appCss}</style>
   <section class="view" id="view-home"></section>
   <section class="view" id="view-drawing" hidden>
   <button class="backlink" id="drawBack">← ファイルの種類を選び直す</button>
-  <div class="mhead"><span class="ico c-drawing" id="drawIco"></span><h1>図面（PDF）の比較<small>.pdf</small></h1></div>
+  <div class="mhead"><span class="ico c-drawing" id="drawIco"></span><h1>図面（PDF・DXF）の比較<small>.pdf / .dxf</small></h1></div>
   <div class="autonote" id="drawAuto"></div>
 ${markup}
   </section>

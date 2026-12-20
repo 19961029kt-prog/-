@@ -362,17 +362,17 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
   <p class="fitnote">比較結果は確認のお手伝いです。最後は必ず人の目で確かめてください。</p>
 
   <section class="card">
-    <p class="step-title">① 図面PDFを選ぶ</p>
+    <p class="step-title">① 図面（PDF・DXF）を選ぶ</p>
     <div class="files">
       <label class="drop old" id="dropOld">
         <span class="tag">旧版（変更前）</span>
         <span class="name" id="nameOld">クリックして選択、またはここにドロップ</span>
-        <input type="file" accept="application/pdf,.pdf" id="fileOld">
+        <input type="file" accept="application/pdf,.pdf,.dxf,.dwg" id="fileOld">
       </label>
       <label class="drop new" id="dropNew">
         <span class="tag">新版（変更後）</span>
         <span class="name" id="nameNew">クリックして選択、またはここにドロップ</span>
-        <input type="file" accept="application/pdf,.pdf" id="fileNew">
+        <input type="file" accept="application/pdf,.pdf,.dxf,.dwg" id="fileNew">
       </label>
     </div>
     <div class="hist" id="hist"></div>
@@ -1335,11 +1335,42 @@ function findRegions(removed, added, w, h, p, recolor) {
     hideNotices();
     try {
       // 元のファイルは PDF 出力と保存用に残す（pdf.js に渡した方は使えなくなる）
-      await openDocBytes(new Uint8Array(await file.arrayBuffer()), key, file.name, nameId, drop);
+      const bytes = new Uint8Array(await file.arrayBuffer()), kd = DXF.sniff(bytes, file.name);
+      if (kd === 'dwg') { showErr(`「${file.name}」はDWG（AutoCADの図面データ）です。DWGはこのツールでは直接読めません。図面を作ったCADで「名前を付けて保存」から形式に「DXF」を選んで保存し直し、そのDXFを選んでください（AutoCAD 2007以降の形式のDXFなら日本語の文字も確実に読めます）。`); return; }
+      if (kd === 'dxf') { await loadDxf(bytes, key, file.name, nameId, drop); refreshPages(); return; }
+      state.dxf[key] = null;
+      await openDocBytes(bytes, key, file.name, nameId, drop);
       refreshPages();
     } catch (e) {
-      showErr(`PDFを開けませんでした: ${file.name}`);
+      showErr(e && e.dxf ? e.message : `PDFを開けませんでした: ${file.name}`);
     }
+  }
+  // DXF（版5.5）：読んで図面のPDFに描き直す。もう片方も DXF なら、2つを合わせた枠・同じ縮尺で両方を描き直す
+  state.dxf = { old: null, neu: null };
+  const dxfLayers = (k) => { const X = state.dxf[k]; if (!X.lay || X.layF !== X.F) { X.lay = DXF.layerIndex(X.m, X.F); X.layF = X.F; } return X.lay; };
+  async function loadDxf(bytes, key, name, nameId, drop) {
+    const fail = (m) => { const e = new Error(m); e.dxf = true; return e; };
+    let D, m;
+    try { D = DXF.parse(bytes); m = DXF.build(D); }
+    catch (e) { throw fail(e && e.message === 'binary' ? `「${name}」はバイナリ形式のDXFです。CADでテキスト形式（ASCII）のDXFとして保存し直してください。` : `「${name}」をDXFとして読めませんでした。`); }
+    if (!m.L.length && !m.F.length && !m.T.length) throw fail(`「${name}」のモデル空間に、比べられる図形がありませんでした（ペーパー空間だけに描いた図面や、3Dの図形だけの図面は比べられません）。`);
+    state.dxf[key] = { m, name, nameId, drop, enc: D.enc, ver: D.ver };
+    const other = key === 'old' ? 'neu' : 'old', both = !!state.dxf[other];
+    const F = DXF.frame(state.dxf.old && state.dxf.old.m, state.dxf.neu && state.dxf.neu.m);
+    const sameF = (A, B) => A && B && ['x0', 'y0', 'x1', 'y1', 'div'].every((q) => A[q] === B[q]);
+    for (const k of both ? [key, other] : [key]) {
+      const X = state.dxf[k];
+      if (k !== key && sameF(X.F, F)) continue;   // もう片方は枠が変わらなければ描き直さない（表示中のページを止めない）
+      const pdf = DXF.toPdf(X.m, F); X.F = F;
+      await openDocBytes(pdf.bytes, k, X.name, X.nameId, X.drop);
+      $(X.nameId).textContent = `${X.name}（DXF：図面に描き直して比べます${F.div > 1 ? `。大きいので 1/${F.div} に縮めます` : ''}）`;
+    }
+    const notes = [];
+    for (const k of ['old', 'neu']) {
+      const X = state.dxf[k]; if (!X || !X.m.skipped.size) continue;
+      notes.push(`${k === 'old' ? '旧版' : '新版'}の「${X.name}」で描かなかった図形：${[...X.m.skipped].map(([t, n]) => `${t} ${n}件`).join('、')}（この部分の変更は見つけられません）`);
+    }
+    if (notes.length) showWarn(notes.join('\n'));
   }
   // ---------- ページの対応づけ ----------
   // 旧版・新版のどのページどうしを比べるか。state.pairs[k-1] = { o: 旧版のページ（0＝なし）, n: 新版のページ（0＝なし） }
@@ -1941,6 +1972,7 @@ function findRegions(removed, added, w, h, p, recolor) {
   }
   // 最も暗いチャンネルを濃さとする（黄・水色などの色線も拾う）
   // 線の色の分類：0＝白（線なし）1＝黒・灰 2＝赤 3＝緑 4＝青 5＝黄・橙 6＝水色 7＝紫・桃
+  // @@DXF@@
   function colorClass(r, g, b) {
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = mx - mn;
     if (mn > 235) return 0;
@@ -2302,6 +2334,16 @@ function findRegions(removed, added, w, h, p, recolor) {
     }
     if (AR) regions = clampRegions(regions, D, AR);
     regions = orderRegions(regions, dw, dh, D);
+    // DXF（版5.5）：変更箇所にある図形のレイヤ名（旧版・新版の両方から）
+    if (state.dxf && state.dxf.old && state.dxf.neu && state.dxf.old.F && pageNo === 1) {
+      try {
+        const lo = dxfLayers('old'), ln = dxfLayers('neu'), f = MM / D;
+        for (const g of regions) {
+          const b = [g.x * f - 0.5, g.y * f - 0.5, (g.x + g.w) * f + 0.5, (g.y + g.h) * f + 0.5], st = new Set([...lo(b), ...ln(b)]);
+          if (st.size) g.layers = [...st].slice(0, 4).concat(st.size > 4 ? [`ほか${st.size - 4}`] : []);
+        }
+      } catch (e) { console.error(e); }
+    }
 
     return { page: pageNo, po: PO(pageNo), pn: PN(pageNo), dpi, D, k, S, W, H, dw, dh, wPt: io.wPt, hPt: io.hPt, annotsOld: io.annots, annotsNew: inew.annots,
       itemsOld: io.items, itemsNew: inew.items, Tpt: T.identity ? null : scaleT(T, 1 / S),
@@ -2565,7 +2607,7 @@ function findRegions(removed, added, w, h, p, recolor) {
         const [c, t] = kindOf(g);
         const mv = g.move ? `<br><button class="mvlink" data-goto="${g.move.other.page}:${g.move.other.idx}">${g.move.role === 'from' ? `移動先（新版 ${PN(g.move.other.page)} ページ）を見る` : `移動元（旧版 ${PO(g.move.other.page)} ページ）を見る`} →</button>` : '';
         const memo = g.memo ? `<span class="memo">メモ：${esc(g.memo)}</span>` : '';
-        const note = g.notes.length || memo ? `<tr data-i="${i}" class="noterow${g.ok ? ' okrow' : ''}"><td class="ckc"></td><td></td><td colspan="3" class="note">${memo}${esc(notesOf(g, i).slice(0, 6).join(' / '))}${g.notes.length > 6 ? ` ほか ${g.notes.length - 6} 件` : ''}${mv}</td></tr>` : '';
+        const note = g.notes.length || memo || g.layers ? `<tr data-i="${i}" class="noterow${g.ok ? ' okrow' : ''}"><td class="ckc"></td><td></td><td colspan="3" class="note">${memo}${esc(notesOf(g, i).slice(0, 6).join(' / '))}${g.notes.length > 6 ? ` ほか ${g.notes.length - 6} 件` : ''}${g.layers ? `${g.notes.length ? ' / ' : ''}レイヤ：${esc(g.layers.join('・'))}` : ''}${mv}</td></tr>` : '';
         return `${head}<tr data-i="${i}"${g.ok ? ' class="okrow"' : ''}><td class="ckc"><input type="checkbox" class="ck" data-ck="${i}"${g.ok ? ' checked' : ''} title="確認済みにする" aria-label="変更箇所 ${i + 1} を確認済みにする"></td><td class="num">${i + 1}</td><td><span class="chip ${c}">${t}</span></td><td class="num">${mm(g.x)}, ${mm(g.y)}</td><td class="num">${(g.w * MM / r.D).toFixed(1)}×${(g.h * MM / r.D).toFixed(1)}</td></tr>${note}`;
       }).join('')}</tbody></table>`;
   }
@@ -3228,7 +3270,7 @@ function findRegions(removed, added, w, h, p, recolor) {
     $('dTitle').textContent = mv
       ? `変更箇所 ${i + 1}　ブロックの移動　旧版 ${PO(mv.a.r.page)} ページ → 新版 ${PN(mv.b.r.page)} ページ（類似度 ${Math.round(mv.score * 100)}%）`
       : `変更箇所 ${i + 1}　${kt}　位置 ${mm(g.x)}, ${mm(g.y)} mm　大きさ ${mm(g.w)}×${mm(g.h)} mm`;
-    $('dNote').textContent = g.notes.length ? `内容: ${notesOf(g, state.detailIdx).join(' / ')}` : '';
+    $('dNote').textContent = (g.notes.length ? `内容: ${notesOf(g, state.detailIdx).join(' / ')}` : '') + (g.layers ? `${g.notes.length ? '　' : ''}レイヤ: ${g.layers.join('・')}` : '');
     $('dOk').checked = !!g.ok; $('dMemo').value = g.memo || '';
     $('detail').classList.add('on');
     $('dPrev').disabled = i <= 0; $('dNext').disabled = i >= r.regions.length - 1;
@@ -3327,14 +3369,14 @@ function findRegions(removed, added, w, h, p, recolor) {
   $('dlCsv').onclick = () => {
     // 比較したすべてのページの変更箇所を 1 つの CSV にまとめる
     const q = (x) => `"${String(x).replace(/"/g, '""')}"`;
-    const rows = [[pairsId() ? 'ページ' : 'ページ（旧→新）', 'まとまり', 'No', '種別', 'x_mm', 'y_mm', '幅_mm', '高さ_mm', '内容（文字・注記の変更）', '確認', 'メモ']];
+    const rows = [[pairsId() ? 'ページ' : 'ページ（旧→新）', 'まとまり', 'No', '種別', 'x_mm', 'y_mm', '幅_mm', '高さ_mm', '内容（文字・注記の変更）', '確認', 'メモ', 'レイヤ（DXF）']];
     const all = [...state.results.values()].sort((x, y) => x.page - y.page);
     for (const r of all) {
       if (r.only) { rows.push([q(plab(r.page)), '', '', r.only === 'new' ? 'ページ追加' : 'ページ削除', '', '', '', '', q(r.error)]); continue; }
       if (r.error) { rows.push([q(plab(r.page)), '', '', 'エラー', '', '', '', '', q(r.error)]); continue; }
       if (!r.regions.length && all.length > 1) { rows.push([q(plab(r.page)), '', '', '変更なし', '', '', '', '', '']); continue; }
       const mm = (v) => (v * MM / r.D).toFixed(1);
-      r.regions.forEach((g, i) => rows.push([q(plab(r.page)), g.group || '', i + 1, kindOf(g)[1], mm(g.x), mm(g.y), mm(g.w), mm(g.h), q(notesOf(g, i).join(' / ')), g.ok ? '確認済み' : '', q(g.memo || '')]));
+      r.regions.forEach((g, i) => rows.push([q(plab(r.page)), g.group || '', i + 1, kindOf(g)[1], mm(g.x), mm(g.y), mm(g.w), mm(g.h), q(notesOf(g, i).join(' / ')), g.ok ? '確認済み' : '', q(g.memo || ''), q((g.layers || []).join('・'))]));
     }
     const name = all.length > 1 ? `差分_${state.oldName.replace(/\.pdf$/i, '')}_vs_${state.newName.replace(/\.pdf$/i, '')}_全ページ` : baseName();
     download(new Blob(['\ufeff' + rows.map((x) => x.join(',')).join('\r\n')], { type: 'text/csv' }), `${name}.csv`);

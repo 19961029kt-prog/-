@@ -139,6 +139,32 @@ async function docMode(id, a, b) {
       await sleep(1500);
     }
   }
+  if (!only || only === 'dxf') {   // 版5.5：DXF
+    console.log('\n=== DXF（版5.5） ===');
+    const B = path.join(__dirname, '..', 'bench_dxf');
+    w.ZDC.shell.go('home'); const inp = d.getElementById('quickFile');
+    Object.defineProperty(inp, 'files', { value: [file(path.join(B, 'd_text_new.dxf')), file(path.join(B, 'd_text_old.dxf'))], configurable: true }); inp.dispatchEvent(new w.Event('change'));
+    await until(() => w.ZDC.shell.current() !== 'home', 20000, 'quick dxf');
+    console.log(`  トップに2つのDXF → ${w.ZDC.shell.current()}：${txt(d.getElementById('drawAuto')).slice(0, 80)}`);
+    await until(() => /d_text_old\.dxf（DXF/.test(txt(d.getElementById('nameOld'))) && /d_text_new\.dxf（DXF/.test(txt(d.getElementById('nameNew'))) && !d.getElementById('run').disabled, 30000, 'dxf load');
+    await sleep(1500);
+    console.log(`  旧版：${txt(d.getElementById('nameOld'))}／新版：${txt(d.getElementById('nameNew'))}`);
+    d.getElementById('run').click();
+    await until(() => d.getElementById('result').classList.contains('on') && !w.document.title.includes('%') && !d.getElementById('run').disabled, 120000, 'dxf run');
+    await sleep(800);
+    console.log(`  結果：${txt(d.getElementById('summary')).slice(0, 100)}`);
+    console.log(`  一覧：${txt(d.querySelector('#list tbody, #list')).slice(0, 160)}`);
+    const junkp = (n, bytes) => { const p = path.join(OUT, n); fs.writeFileSync(p, bytes); return p; };
+    for (const [label, p] of [['DWG', junkp('図面.dwg', Buffer.concat([Buffer.from('AC1032'), Buffer.alloc(2000)]))], ['バイナリDXF', junkp('bin.dxf', Buffer.concat([Buffer.from('AutoCAD Binary DXF\r\n\x1a\x00'), Buffer.alloc(500)]))],
+      ['空のDXF', junkp('empty.dxf', Buffer.from('  0\nSECTION\n  2\nENTITIES\n  0\nENDSEC\n  0\nEOF\n'))], ['壊れたDXF', junkp('broken.dxf', Buffer.from('これはDXFではありません'))]]) {
+      d.getElementById('err').classList.remove('on');
+      setInput(d.getElementById('fileNew'), file(p)); await sleep(1500);
+      console.log(`  ${label}：${txt(d.getElementById('err')).slice(0, 140) || '(エラーなし)'}`);
+    }
+    // DXF と PDF の組み合わせ（PDFに戻したときに DXF の枠が残らないか）
+    setInput(d.getElementById('fileOld'), file(path.join(B, 'd_same_old.dxf'))); setInput(d.getElementById('fileNew'), file(path.join(__dirname, 'pdf', 'old.pdf')));
+    await sleep(3000); console.log(`  DXFとPDF：旧版 ${txt(d.getElementById('nameOld')).slice(0, 50)}／新版 ${txt(d.getElementById('nameNew')).slice(0, 40)}／比較ボタン ${d.getElementById('run').disabled ? '押せない' : '押せる'}`);
+  }
   if (only === 'edge') {
     const tmp = fs.mkdtempSync('/tmp/zdc-edge-');
     const junk = (name, n) => { const f = path.join(tmp, name); fs.writeFileSync(f, n ? Buffer.from(Array.from({ length: n }, (_, i) => (i * 37 + 11) % 256)) : Buffer.alloc(0)); return f; };

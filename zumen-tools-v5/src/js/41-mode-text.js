@@ -153,7 +153,7 @@
       P.el('prog').classList.remove('on');
       const chars = pages.reduce((s, p) => s + p.items.reduce((t, x) => t + x.str.trim().length, 0), 0);
       if (chars < 20 * pages.length && chars < 200) {
-        throw Z.userError(`「${file.name}」には文字の情報がほとんどありません（紙をスキャンしたPDFの可能性があります）。トップに戻って「図面（PDF）」で見た目を比べてください。`);
+        throw Z.userError(`「${file.name}」には文字の情報がほとんどありません（紙をスキャンしたPDFの可能性があります）。トップに戻って「図面（PDF・DXF）」で見た目を比べてください。`);
       }
       return { doc, pages, infoText: `${pages.length} ページ・約 ${chars.toLocaleString()} 文字` };
     },

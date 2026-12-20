@@ -95,8 +95,8 @@
     // 名前で旧版・新版の順を推測（「旧」「old」「前」や、日付・版の数字が小さい方を旧版に）
     if (files.length === 2) files = orderOldNew(files);
     const exts = files.map((f) => Z.extOf(f.name));
-    const kinds = exts.map((e) => (e === 'pdf' ? 'pdf' : ui.modeForExt(e)));
-    if (kinds.some((k) => k === undefined)) { msg.textContent = `比べられない種類のファイルです（${files.map((f) => f.name).join('、')}）。PDF・Word・Excel・PowerPoint・CSV を選んでください。`; return; }
+    const kinds = exts.map((e) => (e === 'pdf' ? 'pdf' : e === 'dxf' || e === 'dwg' ? 'drawing' : ui.modeForExt(e)));
+    if (kinds.some((k) => k === undefined)) { msg.textContent = `比べられない種類のファイルです（${files.map((f) => f.name).join('、')}）。PDF・DXF・Word・Excel・PowerPoint・CSV を選んでください。`; return; }
     if (files.length === 2 && kinds[0] !== kinds[1]) { msg.textContent = '2つのファイルの種類が違います。同じ種類のファイルどうしを比べてください。'; return; }
     let id = kinds[0], note = '';
     if (id === 'pdf') {

@@ -11,7 +11,7 @@ LD = lambda n: json.load(open(os.path.join(DATA, n), encoding='utf-8')) if DATA 
 wb = Workbook()
 thin = Side(style='thin', color='BBBBBB'); B = Border(left=thin, right=thin, top=thin, bottom=thin)
 HF = PatternFill('solid', fgColor='1F4E79'); HFont = Font(bold=True, color='FFFFFF')
-FILL = {'不足': PatternFill('solid', fgColor='FCE4D6'), '版5.2で対応': PatternFill('solid', fgColor='E2EFDA'), '版5.4で対応': PatternFill('solid', fgColor='A9D08E'), '版5.4で改善': PatternFill('solid', fgColor='FFF2CC'), '版5.3で対応': PatternFill('solid', fgColor='C6EFCE'), '同等': None, '強み': PatternFill('solid', fgColor='DDEBF7')}
+FILL = {'不足': PatternFill('solid', fgColor='FCE4D6'), '版5.2で対応': PatternFill('solid', fgColor='E2EFDA'), '版5.4で対応': PatternFill('solid', fgColor='A9D08E'), '版5.5で一部対応': PatternFill('solid', fgColor='FFE699'), '版5.4で改善': PatternFill('solid', fgColor='FFF2CC'), '版5.3で対応': PatternFill('solid', fgColor='C6EFCE'), '同等': None, '強み': PatternFill('solid', fgColor='DDEBF7')}
 
 def sheet(ws, head, rows, widths, judge_col=None):
     ws.append(head)
@@ -30,7 +30,7 @@ def sheet(ws, head, rows, widths, judge_col=None):
 
 # ---------- 1. ギャップ表 ----------
 ws = wb.active; ws.title = 'ギャップ表'
-head = ['観点', '項目', 'Bluebeam Revu（Compare Documents / Overlay Pages）', 'Adobe Acrobat（PDFを比較）', 'AutoCAD（DWG比較）', '図面差分チェッカー 版5.4', '判定', '差を埋める案・備考']
+head = ['観点', '項目', 'Bluebeam Revu（Compare Documents / Overlay Pages）', 'Adobe Acrobat（PDFを比較）', 'AutoCAD（DWG比較）', '図面差分チェッカー 版5.5', '判定', '差を埋める案・備考']
 G = [
  ['検出精度', '線・図形の追加と削除', '○ 差分を雲マークで囲む（Compare Documents）', '○ 図形・画像の違いを検出', '○ 図形（オブジェクト）単位で検出', '○ 図形の線を0.1mm以下の間隔の点にして比較。ダミー26組で全検出', '同等', ''],
  ['検出精度', '色だけの変更', '要確認', '要確認（書式の変更は主に文字向け）', '要確認（プロパティ変更の扱い）', '○「色変更」として別の種類で表示（版5.0から）', '強み', '公開情報では他社の扱いを確認できず'],
@@ -40,11 +40,11 @@ G = [
  ['検出精度', '文字の追加・削除・書き換え', '○（文字単位の扱いは要確認）', '○ 文字の差分が得意。置換・挿入・削除の要約あり', '○ 文字の図形として検出', '○ 1文字単位で検出し「旧→新」を表示。版5.2で1件1行の一覧（CSV）を追加', '版5.2で対応', '一覧化はAcrobatの要約に相当'],
  ['検出精度', '線で描いた文字（アウトライン化した文字）', '○ 図形として検出（推定）', '○ 図形として検出（推定）', '○ 図形として検出', '○ 図形の変更として検出。ただし文字としては読めないので文字の一覧には出ない', '同等', '読み取り（OCR）は今後の候補'],
  ['検出精度', 'スキャン図面（紙の図面）', '○ Compare Documentsはスキャンにも対応（Overlay Pagesは非対応）', '要確認', '× DWGのみ', '○ 画像として比較（傾き・ずれを補正）', '同等', ''],
- ['検出精度', '位置合わせ', '○ ページ・自動・手動3点・範囲選択', '要確認', '－ 同じ座標で比較', '○ 自動（ずれ・回転・A3↔A4の縮尺違いも補正）。版5.4で手動の基準点（2〜3組をだいたいでクリック、周りの図形で細かく合わせる）に対応', '版5.4で対応', '手動9組で全検出・誤検出0、基準点の残りのずれ0.02mm以下（「手動位置合わせの検証」シート）。自動が外れる実図面での効き目は未確認'],
+ ['検出精度', '位置合わせ', '○ ページ・自動・手動3点・範囲選択', '要確認', '－ 同じ座標で比較', '○ 自動（ずれ・回転・A3↔A4の縮尺違いも補正）。版5.4で手動の基準点（2〜3組をだいたいでクリック、周りの図形で細かく合わせる）に対応', '版5.4で対応', '自動が外れるダミー7組（10°回転・同じ紙で75%・一部を2倍に拡大・縦向き など）で、自動は4組で外れ、手動は7組すべて検出・誤検出0（「手動位置合わせの検証」シート）。実図面での効き目は未確認'],
  ['検出精度', '比べる範囲を絞る（表題欄を除くなど）', '○ Select Window', '○ 比較対象の種類を絞るフィルター（範囲指定は要確認）', '要確認', '○ 版5.3で対応。「囲んだ範囲だけ」「囲んだ範囲を除く」を図の上で囲むかmmで指定。境目の線・塗りは内側の部分だけ、文字は中心で判定', '版5.3で対応', '範囲は全ページ同じ位置。ページごとに変える機能は無い'],
  ['検出精度', 'ページの追加・削除・順番の入れ替え', '要確認', '○（要確認）', '－ 1図面単位', '○ ページを自動で対応付け、追加・削除も表示', '同等', ''],
  ['対応形式', 'PDF図面', '○', '○', '× DWG同士のみ', '○', '同等', ''],
- ['対応形式', 'DWG・DXF（CADデータそのもの）', '× PDFにして比較', '× PDFにして比較', '○ DWGのみ。モデル空間のみ', '× PDFにして比較', '不足', 'DXFの読み込みは候補（実データでの確認が必要）'],
+ ['対応形式', 'DWG・DXF（CADデータそのもの）', '× PDFにして比較', '× PDFにして比較', '○ DWGのみ。モデル空間のみ', '△ 版5.5でDXFに対応（モデル空間を図面に描き直して比べる。レイヤの色・線種・太さ・ブロック・文字・ハッチ・寸法も）。DWGは直接読めず、CADでDXFに保存し直す', '版5.5で一部対応', 'ダミーDXF 24組で全検出・誤検出0（「DXFの検証」シート）。DWGを業務で無料のまま直接読める手段は見つからず（「DXF・DWGでできること」シート）。実図面のDXFでは未確認'],
  ['対応形式', 'Word・Excel・PowerPoint', '× PDFにして比較（要確認）', '要確認（PDFにしてから比較が基本）', '×', '○ そのまま比較（版5.0から）。PowerPointは目安の絵', '強み', '旧形式（.doc/.xls/.ppt）は保存し直しが必要'],
  ['対応形式', '3つ以上のファイルを重ねる', '○ Overlay Pagesは2つ以上を色分けで重ねる', '× 2つまで（要確認）', '× 2つまで', '× 2つまで', '不足', '優先度は低い'],
  ['処理速度', '速さ', '公開の数値なし（要確認）', '公開の数値なし（要確認）', '公開の数値なし（要確認）', 'A3のダミーで約4〜6秒。A1に2万本の重い図面は、3回の中央値で版5.3の81.1秒→版5.4の32.6秒（約6割短縮）。全体が0.1mmずれた最も遅い場合は89.6秒→73.2秒（約2割短縮）（「速さの測定（版5.4）」シート。試験環境で計測、実ブラウザは未確認）', '版5.4で改善', '他社の公開の数値が無く、比べられないため未完了のまま。変わっていない線の並びを先に見分ける方法なので、全体がずれた図面では短縮の幅が小さい'],
@@ -159,10 +159,40 @@ if MJ:
     sheet(ws8, MJ['head'], MJ['rows'], [12, 40, 14, 10, 12, 10, 12, 10, 46, 40, 12])
 ALLJ = LD('all.json')
 if ALLJ:
-    ws9 = wb.create_sheet('全組の再確認（版5.4）')
+    ws9 = wb.create_sheet('全組の再確認（版5.5）')
     sheet(ws9, ['組', 'ダミー', '検証の内容', '正解の変更', '検出', '誤検出', '範囲外の検出', '比較時間（秒）'], ALLJ, [14, 16, 50, 10, 8, 8, 12, 12])
     ws9.append(['合計', f'{len(ALLJ)}組', '', sum(r[3] for r in ALLJ), sum(r[4] for r in ALLJ), sum(r[5] for r in ALLJ), sum(r[6] or 0 for r in ALLJ), ''])
     for c in ws9[ws9.max_row]: c.font = Font(bold=True); c.border = B
+M2 = LD('manual2.json')
+if M2:
+    wsm = wb.create_sheet('手動位置合わせ（自動で合わない組）')
+    sheet(wsm, M2['head'], M2['rows'], [12, 40, 30, 10, 12, 10, 26, 12, 10, 46, 40, 12])
+DX = LD('dxf.json')
+if DX:
+    wsd = wb.create_sheet('DXFの検証')
+    sheet(wsd, ['ダミー', '検証の内容', '正解の変更', '検出', '誤検出', '比較時間（秒）', '表示（文字の変更など）'], DX, [14, 54, 10, 8, 8, 12, 50])
+    wsd.append(['合計', f'{len(DX)}組', sum(r[2] for r in DX), sum(r[3] for r in DX), sum(r[4] for r in DX), '', ''])
+    for c in wsd[wsd.max_row]: c.font = Font(bold=True); c.border = B
+CAN = [
+ ['DXF', '線・ポリライン（円弧の部分も）・円・円弧・楕円・スプライン', '○ 読む', '形や位置の変更、追加・削除'],
+ ['DXF', '文字（TEXT・MTEXT）、ブロックの属性', '○ 読む', '文字の書き換え（「文字の変更一覧」にも出る）。字形は持たない書体で描くので見た目はCADと少し違う'],
+ ['DXF', 'ブロック（入れ子・配列）、寸法', '○ 読む', 'ブロックの定義を変えると、使っている所すべてが変更として出る'],
+ ['DXF', 'ハッチング（塗りつぶし・模様）、SOLID', '○ 読む', '塗りの追加・模様の間隔の変更'],
+ ['DXF', '色（図形・レイヤ・ブロック）、線種、線の太さ', '○ 図面の設定どおり', 'レイヤの色を変えると、そのレイヤの図形が色の変更として出る'],
+ ['DXF', '非表示・凍結のレイヤ', '○ 描かない', 'レイヤを非表示にすると、その図形は削除として出る'],
+ ['DXF', '文字コード', '○ UTF-8（AutoCAD 2007以降）と Shift_JIS（それより前の日本語）', 'ほかの言語の古い形式も $DWGCODEPAGE で判断'],
+ ['DXF', 'メートル単位などの大きな図面', '○ 長い辺1500mm以下に縮めて描く（1/2〜1/100000）', '結果の位置は描き直した紙の上の mm'],
+ ['DXF', 'ペーパー空間（レイアウト）', '× 読まない', 'モデル空間だけを比べる（DWG比較の有料ツールと同じ）'],
+ ['DXF', '3Dの図形・画像・OLE・多重引出線・バイナリ形式のDXF', '× 読まない', '描かなかった図形は種類と件数を画面に出す。バイナリDXFはテキスト形式で保存し直すよう案内'],
+ ['DWG', 'このツールで直接読む', '× 読めない', 'DWGを選ぶと「CADでDXFに保存し直して」と案内する'],
+ ['DWG', '図面を作ったCAD（AutoCAD・AutoCAD LT など）でDXFに保存し直す', '○ 無料（今あるCADの機能）', 'いちばん確実。AutoCAD 2007以降のDXF形式がおすすめ'],
+ ['DWG', 'ODA File Converter（DWG→DXFの変換ソフト）', '× 業務では使えない', '無料で配布されているが、ODAの会員（有料）でなければ非商用に限られる'],
+ ['DWG', 'Autodesk DWG TrueView（無料の表示ソフト）', '× DXFに変換できない', 'DWGの版の変換だけ。DXFへの保存はできない'],
+ ['DWG', 'LibreCAD（無料・オープンソースのCAD）', '△ 候補', 'DWGを開いてDXFで保存できる（libdxfrw、R14〜2015程度）。パソコンへの導入が必要で、新しい版のDWGは読めない可能性。未検証'],
+ ['DWG', 'LibreDWG（無料・GPLv3のライブラリ）をツールに組み込む', '△ 技術的には可能', 'WebAssembly版がある。ただし GPLv3 のためツール全体をGPLv3で配る必要があり、新しい版のDWGの読み込みは完全でない。実図面のDWGで確かめてから判断'],
+]
+wsc = wb.create_sheet('DXF・DWGでできること')
+sheet(wsc, ['形式', '項目', 'できるか', '補足'], CAN, [8, 46, 34, 70])
 SP4 = LD('speed54.json')
 if SP4:
     ws10 = wb.create_sheet('速さの測定（版5.4）')
@@ -202,6 +232,12 @@ ws4.append(['出典（公開情報。2026年12月に確認）'])
 for u in ['Bluebeam Revu：Compare Documents と Overlay Pages の違い https://support.bluebeam.com/revu/features/compare-documents-vs-overlay-pages.html',
           'Adobe Acrobat：PDFを比較 https://www.adobe.com/acrobat/features/compare-pdfs.html',
           'AutoCAD 2025：DWG比較 https://help.autodesk.com/cloudhelp/2025/ENU/AutoCAD-LT/files/GUID-2D69E78D-5C82-464F-B864-CD29D5720EB9.htm',
+          'ODA File Converter（ODA の説明：非会員は非商用に限る） https://www.opendesign.com/node/3218',
+          'LibreDWG（GPLv3、読み込みの対応版） https://en.wikipedia.org/wiki/LibreDWG',
+          'LibreDWG の WebAssembly 版（@mlightcad/libredwg-web、GPLv3） https://mlightcad.github.io/realdwg-web/',
+          'LibreCAD（GPLv2、DXFで保存、DWGは libdxfrw で読む） https://en.wikipedia.org/wiki/LibreCAD',
+          'libdxfrw（DWG R14〜2015 を読む） https://sourceforge.net/p/libdxfrw/profile',
+          'DWG TrueView は表示専用で DXF に変換できない（Autodesk フォーラム） https://forums.autodesk.com/t5/dwg-trueview-forum/dxf-conversion/td-p/8232353',
           '「要確認」は公開情報で確かめられなかった項目。実際の製品を使っての確認はしていない（購入・試用はしていない）。']:
     ws4.append([u])
 ws4.column_dimensions['A'].width = 140
