@@ -63,6 +63,7 @@
 .dres { display: none; }
 .dres.on { display: block; }
 .stat.c-chg b { color: var(--changed); } .stat.c-ins b { color: var(--added); } .stat.c-del b { color: var(--removed); } .stat.c-mov b { color: #0a8f6a; }
+.stat.c-merge { max-width: 420px; } .stat.c-merge b { color: var(--changed); } .stat.c-merge span { font-size: 12px; line-height: 1.4; white-space: normal; }
 .stat.c-none b { color: #1a9f5a; font-size: 18px; }
 .chip.ins { background: var(--added); } .chip.del { background: var(--removed); } .chip.chg { background: var(--changed); } .chip.mov { background: #0a8f6a; }
 .dlayout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }

@@ -12,7 +12,11 @@
   ];
   const stats = (res) => {
     const c = (t) => res.items.filter((x) => x.t === t).length;
-    return [['c-chg', c('chg'), '書き換え'], ['c-ins', c('ins'), '追加'], ['c-del', c('del'), '削除'], ['c-mov', c('mov'), '移動']].filter((x) => x[1] || x[0] === 'c-chg');
+    const st = [['c-chg', c('chg'), '書き換え'], ['c-ins', c('ins'), '追加'], ['c-del', c('del'), '削除'], ['c-mov', c('mov'), '移動']].filter((x) => x[1] || x[0] === 'c-chg');
+    // 数え方（版5.12）：書き換え1件＝旧版の段落1つと新版の段落1つの組。中身が大きく違う書き換えは、削除1件と追加1件がまとまったものかもしれない
+    const m = res.items.filter((x) => x.big).length;
+    if (m) st.push(['c-merge', m, `件は「書き換え（大きく違う）」：同じ文字が${Math.round(Z.BIG_SAME * 100)}%未満。同じ位置の削除1件と追加1件をまとめたものかもしれません（分けて数えると一覧は ${res.items.length + m} 件）`]);
+    return st;
   };
 
   // ---------- 左右に並べた表 ----------

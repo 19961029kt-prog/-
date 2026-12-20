@@ -21,12 +21,14 @@
       const o = r.a >= 0 ? A[r.a] : null, n = r.b >= 0 ? B[r.b] : (r.moveTo != null ? B[r.moveTo] : null);
       if (r.t === 'chg') r.segs = Z.diffText(o.text, n.text, tn);
       const img = r.t === 'chg' && /^(［画像[^］]*］)+$/.test(norm(o.text)) && /^(［画像[^］]*］)+$/.test(norm(n.text));
+      // 書き換えのうち、旧と新で同じ文字が7割に満たないもの（版5.12）：同じ位置の削除1件と追加1件が1件にまとまったことも考えられるので、一覧でそう示す
+      const same = r.t === 'chg' && !img ? sameRatio(r.segs) : 1, big = r.t === 'chg' && !img && same < BIG_SAME;
       const it = {
-        no: items.length + 1, t: r.t, label: img ? '画像の差し替え' : LABEL[r.t], row: k, a: r.a, b: r.t === 'mov' ? r.moveTo : r.b,
+        no: items.length + 1, t: r.t, label: img ? '画像の差し替え' : big ? BIG_LABEL : LABEL[r.t], big, row: k, a: r.a, b: r.t === 'mov' ? r.moveTo : r.b,
         old: o ? o.text : '', neu: n ? n.text : '',
         where: whereOf(o, n, r.t),
         section: (n && n.section) || (o && o.section) || '',
-        summary: img ? '画像が別のものに変わりました' : r.t === 'chg' ? Z.segsSummary(r.segs) : Z.clip((o || n).text.replace(/\s+/g, ' '), 60),
+        summary: img ? '画像が別のものに変わりました' : big ? `旧版と新版で同じ文字は${Math.round(same * 100)}%。別の段落の削除1件と追加1件が、同じ位置なので1件にまとまっているのかもしれません。` + Z.segsSummary(r.segs) : r.t === 'chg' ? Z.segsSummary(r.segs) : Z.clip((o || n).text.replace(/\s+/g, ' '), 60),
         ok: false, memo: '',
       };
       r.item = it; items.push(it);
@@ -34,6 +36,16 @@
     rows.forEach((r) => { if (r.t === 'mov' && !r.item && r.pairRow != null) r.item = rows[r.pairRow].item; });
     return { rows, items, nA: A.length, nB: B.length };
   };
+  const BIG_SAME = 0.7, BIG_LABEL = '書き換え（大きく違う）';
+  Z.BIG_SAME = BIG_SAME;
+  // 書き換えの、旧と新で同じ文字の割合（空白は数えない）
+  function sameRatio(segs) {
+    const len = (f) => segs.filter(f).reduce((n, x) => n + x.s.replace(/[\s\u3000]/g, '').length, 0);
+    const eq = len((x) => x.t === 'eq'), lo = len((x) => x.t !== 'ins'), ln = len((x) => x.t !== 'del');
+    // 片方を丸ごと含む（書き足しだけ・削りだけ）ものや、短い文は対象にしない
+    if (lo === eq || ln === eq || Math.min(lo, ln) < 10) return 1;
+    return eq / Math.max(lo, ln);
+  }
   function whereOf(o, n, t) {
     const p = (x) => (x && x.page ? `p.${x.page}` : '');
     if (o && n && (o.page || n.page)) return p(o) === p(n) ? p(o) : `旧${p(o)}→新${p(n)}`;
