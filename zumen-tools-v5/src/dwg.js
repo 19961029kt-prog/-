@@ -23,7 +23,7 @@
       catch (e) { out = null; }
       finally { rm('in.dwg'); rm('out.dxf'); }
       if (!out || out.length < 100 || err >= 128) return null;
-      return { dxf: out, err, ver, verName: VER[ver] || ver };
+      return { dxf: out, err, ver, verName: VER[ver] || ver, lib: 'LibreDWG' };
     }
-    return { toDxf, VER };
+    return { toDxf, VER, lib: 'LibreDWG' };
   })();

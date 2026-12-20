@@ -1,0 +1,461 @@
+{
+ "w_p_same": {
+  "desc": "変更なし（モデル空間・レイアウト2枚とも）（DWG AC1032）",
+  "files": "w_p_same",
+  "ext": "dwg",
+  "truth": [],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_p_title": {
+  "desc": "表題欄の文字の書き換え（レイアウト「A3図面」：改訂 A→B）（DWG AC1018）",
+  "files": "w_p_title",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 2,
+    "x": 304,
+    "y": 272,
+    "w": 26,
+    "h": 6,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_p_note": {
+  "desc": "レイアウトの紙の上に線を追加（ビューポートの外）（DWG AC1024）",
+  "files": "w_p_note",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 2,
+    "x": 29,
+    "y": 266,
+    "w": 102,
+    "h": 2,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_p_title_color": {
+  "desc": "表題欄の枠の色だけ変更（ペーパー空間の図形）（DWG AC1027）",
+  "files": "w_p_title_color",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 2,
+    "x": 299,
+    "y": 254,
+    "w": 120,
+    "h": 42,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_p_model_line": {
+  "desc": "モデル空間に線を追加：モデル空間のページと、A3図面のビューポートの中に出る（DWG AC1032）",
+  "files": "w_p_model_line",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 109,
+    "y": 349,
+    "w": 202,
+    "h": 2,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 59.5,
+    "y": 211.5,
+    "w": 101.0,
+    "h": 1.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_p_outside": {
+  "desc": "モデル空間の、どのビューポートにも入らない所に線を追加：モデル空間のページにだけ出る（DWG AC1018）",
+  "files": "w_p_outside",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 789,
+    "y": 14,
+    "w": 17,
+    "h": 17,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_p_detail": {
+  "desc": "詳細図に入る所に円を追加：モデル空間・A3図面・詳細図（2倍）の3ページに出る（DWG AC1024）",
+  "files": "w_p_detail",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 599,
+    "y": 119,
+    "w": 22,
+    "h": 22,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 304.5,
+    "y": 96.5,
+    "w": 11.0,
+    "h": 11.0,
+    "kind": ""
+   },
+   {
+    "page": 3,
+    "x": 198.0,
+    "y": 175.0,
+    "w": 44.0,
+    "h": 44.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_p_sym_del": {
+  "desc": "モデル空間の記号を1つ削除：モデル空間とA3図面に出る（DWG AC1027）",
+  "files": "w_p_sym_del",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 350,
+    "y": 186,
+    "w": 22,
+    "h": 28,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 180.0,
+    "y": 130.0,
+    "w": 11.0,
+    "h": 14.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_p_vp_scale": {
+  "desc": "A3図面のビューポートの縮尺だけ変更（1/2 → 約1/2.1）：A3図面のビューポートの中だけが変わる（DWG AC1032）",
+  "files": "w_p_vp_scale",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 2,
+    "x": 30,
+    "y": 42,
+    "w": 360,
+    "h": 200,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_p_frozen": {
+  "desc": "A3図面のビューポートで「注記」レイヤを凍結：A3図面のビューポートの中の文字が消える（DWG AC1018）",
+  "files": "w_p_frozen",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 2,
+    "x": 30,
+    "y": 42,
+    "w": 360,
+    "h": 200,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_p_layout_add": {
+  "desc": "レイアウト「配線図」を追加（新版だけにあるページ）（DWG AC1024）",
+  "files": "w_p_layout_add",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 4,
+    "kind": "ページ追加",
+    "x": 0,
+    "y": 0,
+    "w": 0,
+    "h": 0
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_p_r12": {
+  "desc": "AutoCAD R12 形式のDXF：ペーパー空間の表題欄の文字の書き換え（DWG AC1027）",
+  "files": "w_p_r12",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 2,
+    "x": 304,
+    "y": 272,
+    "w": 26,
+    "h": 6,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_q_rot_same": {
+  "desc": "回転したビューポート（ねじれ角30°）：変更なし（DWG AC1032）",
+  "files": "w_q_rot_same",
+  "ext": "dwg",
+  "truth": [],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_q_rot_line": {
+  "desc": "回転したビューポート（30°）の中に入るモデルの所に線を追加：モデル空間と、回して描いたレイアウトに出る（DWG AC1018）",
+  "files": "w_q_rot_line",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 309,
+    "y": 159,
+    "w": 162,
+    "h": 2,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 150.54152646843414,
+    "y": 107.60409656755041,
+    "w": 74.58117669812441,
+    "h": 43.9047619047619,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_q_rot_twist": {
+  "desc": "ビューポートのねじれ角だけ変更（30°→34°）：レイアウトのビューポートの中だけが変わる（DWG AC1024）",
+  "files": "w_q_rot_twist",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 2,
+    "x": 30,
+    "y": 37,
+    "w": 360,
+    "h": 220,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_q_iso_same": {
+  "desc": "3Dの向きのビューポート（南東から見下ろす向き）：変更なし（DWG AC1027）",
+  "files": "w_q_iso_same",
+  "ext": "dwg",
+  "truth": [],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_q_iso_line": {
+  "desc": "3Dの向き（南東から）のビューポートで、モデルに線を追加：斜めに投影した位置に出る（DWG AC1032）",
+  "files": "w_q_iso_line",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 309,
+    "y": 159,
+    "w": 162,
+    "h": 2,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 194.04197193643842,
+    "y": 120.09193541287021,
+    "w": 49.86568980339706,
+    "h": 29.635268892938427,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_q_front_line": {
+  "desc": "3Dの向き（手前斜め上から）のビューポートで、モデルの記号の横に線を追加：縦が縮んだ位置に出る（DWG AC1018）",
+  "files": "w_q_front_line",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 109,
+    "y": 279,
+    "w": 162,
+    "h": 2,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 51.85714285714286,
+    "y": 178.7956636699969,
+    "w": 85.8095238095238,
+    "h": 2.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_q_clip_same": {
+  "desc": "四角以外の切り抜き（L字のポリライン）のビューポート：変更なし（DWG AC1024）",
+  "files": "w_q_clip_same",
+  "ext": "dwg",
+  "truth": [],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_q_clip_in": {
+  "desc": "L字の切り抜きの中に入るモデルの所に線を追加：モデル空間とレイアウトに出る（DWG AC1027）",
+  "files": "w_q_clip_in",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 466.27272727272725,
+    "y": 113.54545454545456,
+    "w": 212.0,
+    "h": 2.0,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 239.0,
+    "y": 96.0,
+    "w": 112.0,
+    "h": 2.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ },
+ "w_q_clip_out": {
+  "desc": "ビューポートの四角の中だが、L字の切り抜きの外（欠けた左下）に線を追加：モデル空間にだけ出る（レイアウトには出ないのが正しい）（DWG AC1032）",
+  "files": "w_q_clip_out",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 103.54545454545456,
+    "y": 361.72727272727275,
+    "w": 250.1818181818182,
+    "h": 2.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1032"
+ },
+ "w_q_persp_line": {
+  "desc": "透視（遠近法）のビューポート：描かない（種類と件数を画面に出す）。モデルの線の追加はモデル空間にだけ出る（DWG AC1018）",
+  "files": "w_q_persp_line",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 309,
+    "y": 159,
+    "w": 162,
+    "h": 2,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1018"
+ },
+ "w_q_r12_same": {
+  "desc": "AutoCAD R12 形式のビューポート：変更なし（DWG AC1024）",
+  "files": "w_q_r12_same",
+  "ext": "dwg",
+  "truth": [],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1024"
+ },
+ "w_q_r12_line": {
+  "desc": "AutoCAD R12 形式：ビューポートの中に入るモデルの所に線を追加：モデル空間とペーパー空間に出る（DWG AC1027）",
+  "files": "w_q_r12_line",
+  "ext": "dwg",
+  "truth": [
+   {
+    "page": 1,
+    "x": 309,
+    "y": 159,
+    "w": 162,
+    "h": 2,
+    "kind": ""
+   },
+   {
+    "page": 2,
+    "x": 156.61904761904762,
+    "y": 119.8095238095238,
+    "w": 85.80952380952382,
+    "h": 2.0,
+    "kind": ""
+   }
+  ],
+  "pageW_mm": 440,
+  "pageH_mm": 317,
+  "dwgver": "AC1027"
+ }
+}

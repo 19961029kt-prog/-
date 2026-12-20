@@ -4,10 +4,12 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '5.8', DATE = '2026-12-19';
-// DWG=1：DWG を読む試作版（LibreDWG を WebAssembly にした @mlightcad/libredwg-web を同梱。GPL-3.0 なので本体とは別のファイルにする）
-const DWG = process.env.DWG === '1';
-const out = process.argv[2] || join(root, 'dist', DWG ? `図面差分チェッカー_v${VERSION}_DWG試作.html` : `図面差分チェッカー_v${VERSION}.html`);
+const VERSION = '5.9', DATE = '2026-12-19';
+// DWG=acadrust：DWG を読む試作版（acadrust、MPL-2.0。tools/dwg-wasm-rs を先に cargo build）
+// DWG=libredwg：比べるための対照の試作版（LibreDWG を WebAssembly にした @mlightcad/libredwg-web、GPL-3.0）。どちらも本体とは別のファイル
+const DWG = process.env.DWG === '1' ? 'libredwg' : (process.env.DWG || '');
+if (DWG && !['acadrust', 'libredwg'].includes(DWG)) throw new Error('DWG は acadrust か libredwg');
+const out = process.argv[2] || join(root, 'dist', DWG === 'acadrust' ? `図面差分チェッカー_v${VERSION}_DWG試作.html` : DWG === 'libredwg' ? `図面差分チェッカー_v${VERSION}_DWG試作_LibreDWG対照.html` : `図面差分チェッカー_v${VERSION}.html`);
 const nm = (p) => join(root, 'node_modules', p);
 const rd = (p) => readFileSync(p, 'utf8');
 const between = (s, a, b) => { const i = s.indexOf(a); if (i < 0) throw new Error('見つからない: ' + a); const j = s.indexOf(b, i + a.length); if (j < 0) throw new Error('見つからない: ' + b); return s.slice(i + a.length, j); };
@@ -49,7 +51,7 @@ const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke
 const views = ['pdftext', 'pdfslides', 'word', 'excel', 'ppt'].map((id) => `  <section class="view" id="view-${id}" hidden></section>`).join('\n');
 
 let dwgScript = '';
-if (DWG) {
+if (DWG === 'libredwg') {
   const pkg = nm('@mlightcad/libredwg-web'), pj = JSON.parse(rd(join(pkg, 'package.json')));
   let glue = rd(join(pkg, 'wasm', 'libredwg-web.js')).replace(/import\.meta\.url/g, '"https://localhost/"');
   glue = once(glue, 'export default createModule;', 'window.__libredwgCreate = createModule;', 'libredwg の書き出し');
@@ -60,6 +62,16 @@ if (DWG) {
 window.__LIBREDWG_WASM_B64 = "${wasm}";
 ${safe(glue)}
 ${safe(rd(join(root, 'src', 'dwg.js')))}
+</script>
+`;
+}
+if (DWG === 'acadrust') {
+  const wasm = readFileSync(join(root, 'tools', 'dwg-wasm-rs', 'target', 'wasm32-unknown-unknown', 'release', 'acadrust_dwg2dxf.wasm')).toString('base64');
+  dwgScript = `<script>
+/* acadrust 0.4.1（MPL-2.0、https://docs.rs/crate/acadrust/0.4.1 、ソース：https://crates.io/crates/acadrust ）を WebAssembly にしたもの。
+   包む部分のソースは tools/dwg-wasm-rs/src/lib.rs。MPL-2.0 の本文：https://www.mozilla.org/en-US/MPL/2.0/ */
+window.__ACADRUST_WASM_B64 = "${wasm}";
+${safe(rd(join(root, 'src', 'dwg-acadrust.js')))}
 </script>
 `;
 }
@@ -109,8 +121,11 @@ ZDC.shell.start();
 </body>
 </html>
 `;
+const DWG_NOTE = DWG === 'acadrust'
+  ? 'DWGを読む<b>試作版</b>です（DWGに対応した版ではありません）。DWGはこの中でacadrust（MPL-2.0のオープンソースの部品）を使ってDXFに変換してから比べます（ファイルはどこにも送りません）。読めない図形があるかもしれないので、大事な図面はCADでDXFに保存し直したものと見比べてください。'
+  : '比べるための<b>対照の試作版</b>です（本体・社内での利用には使いません）。DWGはこの中でLibreDWG（GPL-3.0の自由ソフトウェア）を使ってDXFに変換してから比べます（ファイルはどこにも送りません）。';
 const html = DWG ? once(html0, '<h1>図面（PDF・DXF）の比較<small>.pdf / .dxf</small></h1></div>',
-  '<h1>図面（PDF・DXF・DWG）の比較<small>.pdf / .dxf / .dwg（試作）</small></h1></div>\n  <p class="dwgnote" style="margin:6px 0 0;font-size:13px;line-height:1.6;color:#7a4b00;background:#fff6e0;border:1px solid #f0d28c;border-radius:6px;padding:6px 10px">DWGを読む<b>試作版</b>です。DWGはこの中でLibreDWG（GPL-3.0の自由ソフトウェア）を使ってDXFに変換してから比べます（ファイルはどこにも送りません）。読めない図形があるかもしれないので、大事な図面はCADでDXFに保存し直したものと見比べてください。</p>', 'DWG の見出し') : html0;
+  `<h1>図面（PDF・DXF・DWG）の比較<small>.pdf / .dxf / .dwg（試作）</small></h1></div>\n  <p class="dwgnote" style="margin:6px 0 0;font-size:13px;line-height:1.6;color:#7a4b00;background:#fff6e0;border:1px solid #f0d28c;border-radius:6px;padding:6px 10px">${DWG_NOTE}</p>`, 'DWG の見出し') : html0;
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, html);
 // SharePoint 版（SPFx）用の部品：見た目・画面・文書の比較の処理（版4.4 の処理と PDF.js などは SPFx 側で用意する）

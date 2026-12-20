@@ -114,7 +114,7 @@
       }
       if (!nSec) throw new Error('notdxf');
       const hv = (k, c, d) => { const a = H[k]; if (!a) return d; for (const [cc, v] of a) if (cc === c) return v; return d; };
-      return { ver, enc, H, hv, layers, ltypes, styles, blocks, ents, layouts };
+      return { ver, enc, H, hv, layers, ltypes, styles, blocks, ents, layouts, fromDwg: !!(opt && opt.ent) };
     }
     // ---- 色 ----
     function aci(i) {
@@ -206,8 +206,10 @@
     const textW = (s, h, wf) => { let w = 0; for (const ch of s) w += half(ch) ? 0.5 : 1; return w * h * wf; };
 
     // ビューポートの値（R2000 以降は図形のコード、R12 は拡張データ ACAD / MVIEW）
-    function vpOf(v, r12) {
-      const id = getN(v, 69, 0), st = getN(v, 68, 1); if (id === 1 || st === 0) return null;   // 1 は紙全体のビューポート、0 は非表示
+    function vpOf(v, r12, fromDwg) {
+      const id = getN(v, 69, 0), st = getN(v, 68, 1); if (id === 1) return null;   // 1 は紙全体のビューポート
+      // DWG から変換した DXF は 68（表示の順番）を 0 と書くことがあるので、表示・非表示は 90 の「切ってある」印（131072）で見る
+      if (fromDwg ? (getN(v, 90, 0) & 131072) : st === 0) return null;
       const w = getN(v, 40, 0), h = getN(v, 41, 0), cx = getN(v, 10, 0), cy = getN(v, 20, 0);
       if (!(w > 0 && h > 0)) return null;
       const i0 = v.g.findIndex(([c, x]) => c === 1000 && String(x).trim().toUpperCase() === 'MVIEW');
@@ -227,7 +229,7 @@
       const vh = getN(v, 45, 0); if (!(vh > 0)) return null;
       const byL = v._byLayer, frozen = new Set(v.g.filter(([c]) => c === 341).map(([, x]) => byL && byL.get(x.trim().toUpperCase())).filter(Boolean));
       const dir = [getN(v, 16, 0), getN(v, 26, 0), getN(v, 36, 1)], c340 = (get(v, 340, '') || '').trim().toUpperCase();
-      return { w, h, cx, cy, vh, vcx: getN(v, 12, 0), vcy: getN(v, 22, 0), target: [getN(v, 17, 0), getN(v, 27, 0), getN(v, 37, 0)], dir, twist: getN(v, 51, 0),
+      return { noId: get(v, 69) === undefined, w, h, cx, cy, vh, vcx: getN(v, 12, 0), vcy: getN(v, 22, 0), target: [getN(v, 17, 0), getN(v, 27, 0), getN(v, 37, 0)], dir, twist: getN(v, 51, 0),
         persp: getN(v, 90, 0) & 1, frozen, clipH: c340 && c340 !== '0' ? c340 : null, tw3d: !isTop(dir) };
     }
     const isTop = (d) => { const n = Math.hypot(d[0], d[1], d[2]) || 1; return Math.abs(d[0] / n) < 1e-9 && Math.abs(d[1] / n) < 1e-9 && d[2] > 0; };
@@ -421,7 +423,12 @@
         out = mk(); ins = 1;
         walk(P.ents.filter((e) => e.type !== 'VIEWPORT'), I, null, 0, { paper: true });
         for (const v of P.ents.filter((e) => e.type === 'VIEWPORT')) {
-          const V = vpOf(v, P.r12); if (!V) continue;
+          const V = vpOf(v, P.r12, D.fromDwg); if (!V) continue;
+          // 番号（69）の無いビューポートが、紙の上の図形の範囲をほとんど覆うときは、紙全体のビューポートと見なして描かない
+          if (V.noId && D.fromDwg) {
+            const pe = extents(out);
+            if (pe && V.w >= (pe[2] - pe[0]) * 0.95 && V.h >= (pe[3] - pe[1]) * 0.95) { note('番号の無いビューポート（紙全体のものと見なして描かない）'); continue; }
+          }
           if (V.persp) { skip('透視（遠近法）のビューポート'); continue; }
           // 図面の座標 → 紙の座標：見る向き（DCS）に投影 → ねじれ角で回す → 縮尺 → ビューポートの中心へ
           const k = V.h / V.vh, [Ax, Ay] = dcsAxes(V.dir), t = V.target;
