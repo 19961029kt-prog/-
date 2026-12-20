@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>書き換えの同じ文字の割合の一覧（版5.12用）</title>
+<style>
+body{font-family:"Yu Gothic UI","Meiryo",sans-serif;margin:24px;color:#222;font-size:14px}
+h1{font-size:20px;margin:0 0 6px} p.lead{color:#555;margin:0 0 14px;max-width:900px;line-height:1.6}
+.bar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.st{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.st div{border:1px solid #ccc;border-radius:6px;padding:6px 10px}.st b{font-size:18px;margin-right:4px}
+table{border-collapse:collapse;width:100%;margin-top:8px}th,td{border:1px solid #ccc;padding:4px 6px;vertical-align:top;font-size:13px}th{background:#f2f2f2;position:sticky;top:0}
+tr.b6 td.r{background:#fde2cc}tr.b7 td.r{background:#fff1c2}td.r{text-align:right;font-weight:bold}td.t{max-width:260px;color:#555}
+button{padding:6px 14px;font-size:14px}select{font-size:13px}.note{color:#666;font-size:12px}
+</style></head><body>
+<h1>書き換えの「同じ文字の割合」の一覧</h1>
+<p class="lead">図面差分チェッカー（版5.12）の「文章のPDF」または「Word」で保存した一覧（CSV）を選ぶと、「書き換え」の項目ごとに、旧と新で同じ文字の割合を出します。ツールは割合が<b>70%未満</b>のものを「書き換え（大きく違う）」と表示します。区切りを見直すときのために、<b>60〜80%</b>の項目に色を付けます。各行の「見たところ」を選んで、「一覧を保存（CSV）」を押してください。ファイルはこのパソコンの中だけで読み、どこにも送りません。</p>
+<div class="bar"><input type="file" id="f" accept=".csv"><label><input type="checkbox" id="only"> 60〜80%の項目だけ表示</label><label><input type="checkbox" id="txt"> 保存する一覧に旧・新の文も入れる</label><button id="save" disabled>一覧を保存（CSV）</button></div>
+<p class="note">保存する一覧には、ふだんは文を入れません（番号・場所・割合・見たところ・メモだけ）。文を入れると社内の文書の中身が一覧に入るので、渡す相手に注意してください。</p>
+<div class="st" id="st"></div>
+<table id="tb"></table>
+<script>/*CODE*/</script>
+<script>
+(function(){
+  const Z = window.ZDC;
+  const norm = Z.normalizer({ ws: true });
+  const tn = (t) => (/^[\s\u3000]+$/.test(t) ? '' : norm(t));
+  // 30-compare.js の sameRatio と同じ計算（版5.12）
+  function sameRatio(segs) {
+    const len = (f) => segs.filter(f).reduce((n, x) => n + x.s.replace(/[\s\u3000]/g, '').length, 0);
+    const eq = len((x) => x.t === 'eq'), lo = len((x) => x.t !== 'ins'), ln = len((x) => x.t !== 'del');
+    if (lo === eq || ln === eq || Math.min(lo, ln) < 10) return null;   // ツールでも対象外（書き足し・削りだけ、短い文）
+    return eq / Math.max(lo, ln);
+  }
+  function parseCsv(s) {
+    s = s.replace(/^\ufeff/, ''); const rows = []; let row = [], f = '', q = false;
+    for (let i = 0; i < s.length; i++) { const c = s[i];
+      if (q) { if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+      else f += c; }
+    if (f || row.length) { row.push(f); rows.push(row); }
+    return rows;
+  }
+  const band = (r) => r == null ? '対象外（書き足し・削りだけ／短い）' : r < 0.6 ? '60%未満' : r < 0.7 ? '60〜70%（大きく違う）' : r < 0.8 ? '70〜80%（境界・ふつうの書き換え）' : '80%以上';
+  const CH = ['', '削除＋追加に見える', '本当の書き換え', 'どちらとも言えない'];
+  let items = [];
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function draw() {
+    const only = document.getElementById('only').checked;
+    const cnt = {}; items.forEach((x) => { cnt[x.band] = (cnt[x.band] || 0) + 1; });
+    document.getElementById('st').innerHTML = `<div><b>${items.length}</b>件の書き換え</div>` + ['60%未満', '60〜70%（大きく違う）', '70〜80%（境界・ふつうの書き換え）', '80%以上', '対象外（書き足し・削りだけ／短い）'].map((k) => `<div><b>${cnt[k] || 0}</b>${k}</div>`).join('');
+    const rows = items.filter((x) => !only || (x.r != null && x.r >= 0.6 && x.r < 0.8));
+    document.getElementById('tb').innerHTML = '<tr><th>番号</th><th>種類</th><th>場所</th><th>同じ文字</th><th>区分</th><th>見たところ</th><th>メモ</th><th>旧版（はじめ）</th><th>新版（はじめ）</th></tr>' +
+      rows.map((x) => `<tr class="${x.r != null && x.r >= 0.6 && x.r < 0.7 ? 'b6' : x.r != null && x.r >= 0.7 && x.r < 0.8 ? 'b7' : ''}" data-i="${x.i}"><td>${esc(x.no)}</td><td>${esc(x.kind)}</td><td>${esc(x.where)}</td><td class="r">${x.r == null ? '－' : Math.round(x.r * 100) + '%'}</td><td>${esc(x.band)}</td>
+        <td><select>${CH.map((c) => `<option${c === x.judge ? ' selected' : ''}>${c}</option>`).join('')}</select></td><td><input value="${esc(x.memo)}" size="18"></td><td class="t">${esc(x.old.slice(0, 50))}</td><td class="t">${esc(x.neu.slice(0, 50))}</td></tr>`).join('');
+    document.querySelectorAll('#tb tr[data-i]').forEach((tr) => { const x = items[+tr.dataset.i]; tr.querySelector('select').onchange = (e) => (x.judge = e.target.value); tr.querySelector('input').oninput = (e) => (x.memo = e.target.value); });
+  }
+  document.getElementById('only').onchange = draw;
+  document.getElementById('f').onchange = async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    const rows = parseCsv(await file.text()); const h = rows[0] || [];
+    const ix = (n) => h.indexOf(n), iNo = ix('番号'), iK = ix('種類'), iW = ix('場所'), iO = ix('旧版'), iN = ix('新版');
+    if (iK < 0 || iO < 0 || iN < 0) { alert('図面差分チェッカーの「文章のPDF」か「Word」で保存した一覧（CSV）を選んでください。'); return; }
+    items = rows.slice(1).filter((r) => r[iK] && r[iK].startsWith('書き換え')).map((r, i) => {
+      const rr = sameRatio(Z.diffText(r[iO], r[iN], tn));
+      return { i, no: r[iNo], kind: r[iK], where: r[iW] || '', old: r[iO], neu: r[iN], r: rr, band: band(rr), judge: '', memo: '' };
+    });
+    document.getElementById('save').disabled = !items.length; draw();
+  };
+  document.getElementById('save').onclick = () => {
+    const txt = document.getElementById('txt').checked;
+    const head = ['番号', '種類', '場所', '同じ文字の割合（%）', '区分', '見たところ', 'メモ'].concat(txt ? ['旧版', '新版'] : []);
+    const rows = [head].concat(items.map((x) => [x.no, x.kind, x.where, x.r == null ? '' : Math.round(x.r * 100), x.band, x.judge, x.memo].concat(txt ? [x.old, x.neu] : [])));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Z.csv(rows)], { type: 'text/csv' })); a.download = '同じ文字の割合の一覧.csv'; a.click();
+  };
+})();
+</script></body></html>
