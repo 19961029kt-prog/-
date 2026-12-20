@@ -16,6 +16,92 @@
   };
   // 前の行が右端まで詰まっているか：右端に届いているか、次の行の最初のかたまりが入らなかったか
   const isFull = (prev, nextText, right) => prev.x1 >= right - prev.h * 2.2 || (nextText != null && prev.x1 + leadW(nextText, prev.h) >= right - prev.h * 0.6);
+  // 行の文字・区切り（segs）・左右の端を作る（2段組みで行を左右に分けたときにも使う）
+  function finishLine(l, pageNo) {
+    l.items.sort((p, q) => p.x - q.x);
+    let s = '', prev = null;
+    for (const it of l.items) {
+      if (prev) {
+        const gap = it.x - (prev.x + prev.w);
+        if (gap > l.h * 1.5) s += '  ';
+        else if (gap > l.h * 0.22 && (LATIN.test(s) || LATIN0.test(it.str))) s += ' ';
+      }
+      s += it.str; prev = it;
+    }
+    l.text = s.replace(/\s+$/, '');
+    // 表の列：文字の高さの 0.9 倍より広い隙間で、行を区切り（segs）に分ける（版5.10）
+    l.segs = []; let sg = null, pv = null;
+    for (const it of l.items) {
+      if (!sg || it.x - (pv.x + pv.w) > l.h * 0.9) { sg = { text: '', x0: it.x, x1: it.x + it.w }; l.segs.push(sg); }
+      else if (it.x - (pv.x + pv.w) > l.h * 0.22 && (LATIN.test(sg.text) || LATIN0.test(it.str))) sg.text += ' ';
+      sg.text += it.str; sg.x1 = Math.max(sg.x1, it.x + it.w); pv = it;
+    }
+    for (const g of l.segs) g.text = g.text.trim();
+    l.segs = l.segs.filter((g) => g.text);
+    l.x0 = l.items[0].x; l.x1 = Math.max(...l.items.map((i) => i.x + i.w));
+    l.top = l.y - l.h * 0.85; l.page = pageNo;
+    return l;
+  }
+  // 2段組み（版5.11）：ページの真ん中あたりに、どの行もまたがない縦の隙間（段の間）があり、その左右に本文が並ぶ所を見つけ、
+  // 左の段を上から下まで読んでから右の段を読む順に並べ替える。段をまたぐ行（見出しなど）があれば、そこで区切って別々に並べる。
+  // 表（行の頭が左右でそろう、片側に列が2つ以上ある）とは区別する
+  function columnize(lines, page) {
+    if (lines.length < 8) return lines;
+    const xs0 = Math.min(...lines.map((l) => l.x0)), xs1 = Math.max(...lines.map((l) => l.x1)), W = xs1 - xs0;
+    if (W < page.w * 0.4) return lines;
+    // 段の候補の行：区切りがどれも本文の幅の 60% より狭い行
+    const cand = lines.filter((l) => l.segs.length && l.segs.every((g) => g.x1 - g.x0 < W * 0.6));
+    if (cand.length < 6) return lines;
+    // 真ん中（本文の幅の 30〜70%）で、候補の行の区切りがどれもまたがない、いちばん広い隙間
+    const lo = xs0 + W * 0.3, hi = xs0 + W * 0.7, step = 0.5;
+    let best = null, run = null;
+    for (let x = lo; x <= hi; x += step) {
+      const free = !cand.some((l) => l.segs.some((g) => g.x0 < x && g.x1 > x));
+      if (free) { if (!run) run = { a: x, b: x }; run.b = x; } else run = null;
+      if (run && (!best || run.b - run.a > best.b - best.a)) best = { ...run };
+    }
+    const h0 = cand[0].h;
+    if (!best || best.b - best.a < h0 * 0.6) return lines;
+    const gx = (best.a + best.b) / 2;
+    const split = (l) => {   // 段の間で、行を左と右に分ける
+      const L = l.items.filter((it) => it.x + it.w / 2 < gx), R = l.items.filter((it) => it.x + it.w / 2 >= gx);
+      const mk = (items, side) => finishLine({ y: l.y, h: l.h, items, side }, l.page);
+      return [L.length ? mk(L, 'L') : null, R.length ? mk(R, 'R') : null];
+    };
+    const crosses = (l) => l.items.some((it) => it.x < gx - 1 && it.x + it.w > gx + 1);
+    // 段をまたぐ行で区切った範囲ごとに
+    const out = []; let reg = [];
+    const flush = () => {
+      if (!reg.length) return;
+      const parts = reg.map(split), Ls = parts.map((p) => p[0]).filter(Boolean), Rs = parts.map((p) => p[1]).filter(Boolean);
+      const ok = Ls.length >= 3 && Rs.length >= 3 && isColumns(Ls, Rs, gx);
+      if (!ok) { out.push(...reg); reg = []; return; }
+      const cl = (a) => { const x0 = Math.min(...a.map((l) => l.x0)); const xs = a.filter((l) => l.text.length >= 6).map((l) => l.x1).sort((p, q) => p - q); const x1 = xs.length ? xs[Math.floor((xs.length - 1) * 0.9)] : Math.max(...a.map((l) => l.x1)); a.forEach((l) => { l.L = x0; l.R = x1; }); };
+      cl(Ls); cl(Rs); Ls.forEach((l) => (l.col = 1)); Rs.forEach((l) => (l.col = 2));
+      out.push(...Ls, ...Rs); reg = [];
+    };
+    for (const l of lines) { if (crosses(l)) { flush(); out.push(l); } else reg.push(l); }
+    flush();
+    return out;
+  }
+  // 段か表か：片側に列の始まりが2つ以上ある、または段落（行の間が開く所）の始まりが左右でそろうなら表
+  function isColumns(Ls, Rs, gx) {
+    const h = Ls[0].h;
+    const starts = (a) => { const x0 = Math.min(...a.map((l) => l.x0)); return a.filter((l) => l.x0 > x0 + h * 3).length / a.length; };
+    if (starts(Ls) > 0.25 || starts(Rs) > 0.25) return false;   // 字下げ（1〜2字）より右から始まる行が多い＝列が2つ以上
+    const multi = (a) => a.filter((l) => l.segs.length >= 2).length / a.length;
+    if (multi(Ls) > 0.15 || multi(Rs) > 0.15) return false;   // 見出しなど、たまに隙間のある行はかまわない
+    // 左の段は、多くの行が段の間の近くまで詰まっている
+    const fillL = Ls.filter((l) => l.x1 >= gx - h * 3).length / Ls.length;
+    if (fillL < 0.5) return false;
+    // 段落（表ならセル）の始まり：最初の行、前の行が右端より手前で終わっている行、行の間が開いた行、全角の空白で始まる行
+    const p90 = (a) => { const xs = a.map((l) => l.x1).sort((p, q) => p - q); return xs[Math.floor((xs.length - 1) * 0.9)]; };
+    const pstart = (a) => { const r = p90(a); return a.filter((l, k) => !k || a[k - 1].x1 < r - h * 2.5 || l.y - a[k - 1].y > h * 1.9 || /^[\u3000]/.test(l.text)).map((l) => l.y); };
+    const sl = pstart(Ls), sr = pstart(Rs);
+    // 表の行は、左右のセルが同じ高さから始まる（版5.11）
+    if (sr.length >= 2 && sl.length >= 2) { const al = sr.filter((y) => sl.some((v) => Math.abs(v - y) <= h * 0.3)).length; if (al / sr.length >= 0.6) return false; }
+    return true;
+  }
   // pages: [{ no, w, h, items: [{ str, x, y(基線, 上から), w, h(文字の高さ) }] }]
   Z.pdfLines = (page) => {
     const its = page.items.filter((it) => it.str && it.str.trim() !== '' && it.h > 0);
@@ -30,37 +116,14 @@
       if (!L) { L = { y: it.y, h: it.h, items: [] }; lines.push(L); }
       L.items.push(it); L.h = Math.max(L.h, it.h);
     }
-    for (const l of lines) {
-      l.items.sort((p, q) => p.x - q.x);
-      let s = '', prev = null;
-      for (const it of l.items) {
-        if (prev) {
-          const gap = it.x - (prev.x + prev.w);
-          if (gap > l.h * 1.5) s += '  ';
-          else if (gap > l.h * 0.22 && (LATIN.test(s) || LATIN0.test(it.str))) s += ' ';
-        }
-        s += it.str; prev = it;
-      }
-      l.text = s.replace(/\s+$/, '');
-      // 表の列：文字の高さの 0.9 倍より広い隙間で、行を区切り（segs）に分ける（版5.10）
-      l.segs = []; let sg = null, pv = null;
-      for (const it of l.items) {
-        if (!sg || it.x - (pv.x + pv.w) > l.h * 0.9) { sg = { text: '', x0: it.x, x1: it.x + it.w }; l.segs.push(sg); }
-        else if (it.x - (pv.x + pv.w) > l.h * 0.22 && (LATIN.test(sg.text) || LATIN0.test(it.str))) sg.text += ' ';
-        sg.text += it.str; sg.x1 = Math.max(sg.x1, it.x + it.w); pv = it;
-      }
-      for (const g of l.segs) g.text = g.text.trim();
-      l.segs = l.segs.filter((g) => g.text);
-      l.x0 = l.items[0].x; l.x1 = Math.max(...l.items.map((i) => i.x + i.w));
-      l.top = l.y - l.h * 0.85; l.page = page.no;
-    }
+    for (const l of lines) finishLine(l, page.no);
     return lines;
   };
 
   // 段落にまとめる。opt.unit === 'line' なら行のまま
   Z.pdfBlocks = (pages, opt) => {
     opt = opt || {};
-    const all = pages.map((p) => Z.pdfLines(p));
+    const all = pages.map((p) => (opt.unit === 'line' ? Z.pdfLines(p) : columnize(Z.pdfLines(p), p)));
     // ヘッダー・フッター：ページの最初と最後の2行で、半分以上のページに（数字を除いて）同じ文字で出るもの
     const skip = new Set();
     if (opt.skipHf !== false && pages.length >= 2) {
@@ -82,7 +145,7 @@
     all.forEach((ls) => {
       const b = ls.filter((l) => !skip.has(l) && l.segs.length <= 1); if (b.length < 3) return;
       const left = Math.min(...b.map((l) => l.x0)), rt = Math.max(...b.map((l) => l.x1));
-      b.forEach((l, k) => { if (!k || HEAD.test(l.text)) return; const p = b[k - 1]; if (p.x1 < rt - p.h * 3 && /[。．]$/.test(p.text)) { nStart++; if (indentOf(l, left)) nIn++; } });
+      b.forEach((l, k) => { if (!k || HEAD.test(l.text) || l.col !== b[k - 1].col) return; const p = b[k - 1]; if (p.x1 < (p.R || rt) - p.h * 3 && /[。．]$/.test(p.text)) { nStart++; if (indentOf(l, l.L ?? left)) nIn++; } });
     });
     const indentDoc = nStart >= 4 && nIn >= nStart * 0.5;
     all.forEach((lines, pi) => {
@@ -117,7 +180,7 @@
           close(); carry = null;
           for (const c of tableOf.get(l)) {
             const last = blocks[blocks.length - 1];
-            if (c.cont && k === 0 && last && last.table && last.cells && last.page === page.no - 1) { blocks[blocks.length - 1] = mergeRow(last, c, l.h); continue; }
+            if (k === 0 && c === tableOf.get(l)[0] && (c.cont || (last && last.full0)) && last && last.table && last.cells && last.page === page.no - 1) { blocks[blocks.length - 1] = mergeRow(last, c, l.h); continue; }
             blocks.push(c);
           }
           return;
@@ -126,8 +189,8 @@
         if (opt.unit === 'line') { blocks.push({ text: l.text, page: page.no, boxes: [box], loc: `p.${page.no}` }); return; }
         // 前のページの最後の段落が文の途中で終わっていれば、このページの最初の行をつなげる
         const carryFull = carry && (carry.full || isFull(carry.last, l.text, carry.right));
-        const carryEnd = carry && /[。．.!！?？:：]$/.test(carry.b.text) && !(indentDoc && carryFull && /[。．]$/.test(carry.b.text) && !indentOf(l, left));
-        if (k === 0 && carry && carryFull && !carryEnd && !HEAD.test(l.text) && Math.abs(l.x0 - carry.b.x0c) <= l.h * 1.5) {
+        const carryEnd = carry && /[。．.!！?？:：]$/.test(carry.b.text) && !(indentDoc && carryFull && /[。．]$/.test(carry.b.text) && !indentOf(l, l.L ?? left));
+        if (k === 0 && carry && carryFull && !carryEnd && !HEAD.test(l.text) && Math.abs((l.x0 - (l.L ?? left)) - (carry.b.x0c - (carry.last.L ?? carry.left))) <= l.h * 1.5) {
           const b = carry.b; blocks.pop(); cur = b;
           const sep = LATIN.test(cur.text) && LATIN0.test(l.text) ? ' ' : '';
           cur.text += sep + l.text; cur.boxes.push(box); cur.parts.push({ t: sep + l.text, box }); cur.lines++; cur.x0c = l.x0; carry = null; return;
@@ -135,13 +198,15 @@
         if (cur) {
           const prev = body[k - 1];
           const gap = l.y - prev.y;
-          const full = isFull(prev, l.text, right);                      // 前の行が右端まで詰まっている（次の行の最初のかたまりが入らなかったときも）
+          // 2段組みで、左の段の最後の行から右の段の最初の行へ移るところ（版5.11）
+          const colBreak = l.col && prev.col && l.col !== prev.col;
+          const full = isFull(prev, l.text, prev.R || right);                      // 前の行が右端まで詰まっている（次の行の最初のかたまりが入らなかったときも）
           // ぶら下げの字下げ（版5.10）：「(ア)」「1.」などで始まる段落の2行目は、見出しの記号の後ろの位置から始まることがある
-          const hang = cur.lines === 1 && HEAD.test(cur.text) && l.x0 > cur.x0f && l.x0 <= cur.x0f + l.h * 6;
-          const sameIndent = Math.abs(l.x0 - cur.x0c) <= l.h * 1.2 || (cur.lines === 1 && l.x0 < cur.x0f && l.x0 >= left - 1) || hang;
+          const hang = !colBreak && cur.lines === 1 && HEAD.test(cur.text) && l.x0 > cur.x0f && l.x0 <= cur.x0f + l.h * 6;
+          const sameIndent = colBreak ? l.x0 - l.L <= l.h * 0.5 : Math.abs(l.x0 - cur.x0c) <= l.h * 1.2 || (cur.lines === 1 && l.x0 < cur.x0f && l.x0 >= (l.L ?? left) - 1) || hang;
           // 行末が「。」：字下げの文書で、右端まで詰まっていて、次の行が字下げしていなければ、段落の続き
-          const endPunct = /[。．.!！?？:：]$/.test(prev.text) && !(indentDoc && full && /[。．]$/.test(prev.text) && (!indentOf(l, left) || (cur.hang && Math.abs(l.x0 - cur.x0c) <= l.h * 0.5) || hang));
-          const join = gap > 0 && gap < Math.max(prev.h, l.h) * 2.0 && full && !endPunct && !HEAD.test(l.text) && (sameIndent || l.x0 <= cur.x0f + l.h * 0.3);
+          const endPunct = /[。．.!！?？:：]$/.test(prev.text) && !(indentDoc && full && /[。．]$/.test(prev.text) && (!indentOf(l, l.L ?? left) || (cur.hang && Math.abs(l.x0 - cur.x0c) <= l.h * 0.5) || hang));
+          const join = (colBreak || (gap > 0 && gap < Math.max(prev.h, l.h) * 2.0)) && full && !endPunct && !HEAD.test(l.text) && (sameIndent || (!colBreak && l.x0 <= cur.x0f + l.h * 0.3));
           if (join && hang) cur.hang = true;
           if (join) {
             const sep = LATIN.test(cur.text) && LATIN0.test(l.text) ? ' ' : '';
@@ -154,9 +219,9 @@
       });
       const lastLine = body[body.length - 1];
       close();
-      carry = blocks.length && lastLine && blocks[blocks.length - 1].boxes.some((x) => x.page === page.no) ? { b: blocks[blocks.length - 1], full: lastLine.x1 >= right - lastLine.h * 2.2, last: lastLine, right } : null;
+      carry = blocks.length && lastLine && blocks[blocks.length - 1].boxes.some((x) => x.page === page.no) ? { b: blocks[blocks.length - 1], full: lastLine.x1 >= (lastLine.R || right) - lastLine.h * 2.2, last: lastLine, right: lastLine.R || right, left } : null;
     });
-    for (const b of blocks) { b.loc = `p.${b.page}`; delete b.lines; delete b.x0f; delete b.x0c; delete b.hang; delete b.cells; delete b.cont; }
+    for (const b of blocks) { b.loc = `p.${b.page}`; delete b.lines; delete b.x0f; delete b.x0c; delete b.hang; delete b.cells; delete b.cont; delete b.full0; }
     return { blocks, hidden };
   };
 
@@ -186,12 +251,26 @@
       // 行（表の横の並び）の切れ目：行の間が広い所、または一番左の列に文字が出た所
       const pitch = Math.min(...run.slice(1).map((l, q) => l.y - run[q].y), run[0].h * 1.6);   // セルの中の行の間
       const colOf = (x) => { let c = 0; for (let q = 0; q < cols.length; q++) if (x >= cols[q] - run[0].h * 0.8) c = q; return c; };
-      const rows = []; let row = null, prevHas0 = true;
+      const rows = []; let row = null, prevHas0 = true, prev0Full = false;
+      // 列の間が狭くて1つの区切りになった行も、文字のかたまりの位置で列に分ける（版5.11）
+      const bySegCol = (l) => {
+        const out = []; let cur = null, pv = null;
+        for (const it of l.items) {
+          const c = colOf(it.x);
+          if (!cur || c !== cur.c) { cur = { c, text: '', x0: it.x, x1: it.x + it.w }; out.push(cur); }
+          else if (it.x - (pv.x + pv.w) > l.h * 0.22 && (LATIN.test(cur.text) || LATIN0.test(it.str))) cur.text += ' ';
+          cur.text += it.str; cur.x1 = Math.max(cur.x1, it.x + it.w); pv = it;
+        }
+        return out.map((g) => ({ ...g, text: g.text.trim() })).filter((g) => g.text);
+      };
+      const colR = cols.map((_, c) => Math.max(...run.flatMap((l) => bySegCol(l).filter((g) => g.c === c).map((g) => g.x1)), -Infinity));
       run.forEach((l, q) => {
-        const segs = l.segs.length ? l.segs : [{ text: l.text, x0: l.x0, x1: l.x1 }];
+        const segs = l.items && l.items.length ? bySegCol(l) : [{ text: l.text, x0: l.x0, x1: l.x1 }];
         const has0 = segs.some((g) => colOf(g.x0) === 0);
         const gap = q ? l.y - run[q - 1].y : 0;
-        if (!row || gap > pitch * 1.25 || has0) { row = new Map(); rows.push(row); }   // 一番左の列（条の番号など）に文字が出たら新しい行
+        // 一番左の列（条の番号など）に文字が出たら新しい行。ただし前の行の一番左の列が列の右端まで詰まっていれば、そのセルの中の折り返し（版5.11）
+        const wrap0 = has0 && prevHas0 && prev0Full && gap <= pitch * 1.25;
+        if (!row || gap > pitch * 1.25 || (has0 && !wrap0)) { row = new Map(); rows.push(row); }
         for (const g of segs) {
           const c = colOf(g.x0); let cell = row.get(c);
           if (!cell) row.set(c, cell = { text: '', page: page.no, boxes: [], parts: [], table: true });
@@ -200,9 +279,13 @@
           cell.text += sep + g.text; cell.boxes.push(box); cell.parts.push({ t: sep + g.text, box });
         }
         prevHas0 = has0;
+        const g0 = segs.filter((g) => colOf(g.x0) === 0).pop();
+        // 一番左の列のその行が、列の右端まで（あと1字ぶん以内）詰まっていて、「。」で終わっていない
+        prev0Full = !!g0 && cols.length > 1 && g0.x1 >= colR[0] - l.h * 1.6 && !/[。．]$/.test(g0.text);
+        row.full0 = prev0Full;   // 表の行の最後の行の一番左の列が詰まっている＝次のページへ続くかもしれない
       });
       // 表の1行を1つの段落にする（rowBlock）。最初の行に一番左の列の文字が無いときは、前のページから続く行（cont）
-      const cells = rows.map((r, q) => { const b = rowBlock([...r.keys()].sort((p, w) => p - w).map((c) => ({ x: cols[c], ...r.get(c) })), page.no); if (!q && !r.has(0)) b.cont = true; return b; });
+      const cells = rows.map((r, q) => { const b = rowBlock([...r.keys()].sort((p, w) => p - w).map((c) => ({ x: cols[c], ...r.get(c) })), page.no); if (!q && !r.has(0)) b.cont = true; b.full0 = r.full0; return b; });
       res.set(run[0], cells);
       for (let q = i + 1; q <= j; q++) res.set('in:' + q, true);
       i = j;

@@ -11,7 +11,7 @@ const open = (f) => pdfjsLib.getDocument({ data: new Uint8Array(fs.readFileSync(
   const U = process.env.UNIT || 'sent'; const pb = (x) => { const r = Z.pdfBlocks(x, { unit: U === 'line' ? 'line' : 'para' }); return { blocks: U === 'sent' && Z.pdfSentences ? Z.pdfSentences(r.blocks) : r.blocks }; };
   const A = pb(a), B = pb(b);
   const r = Z.compareBlocks(A.blocks, B.blocks, { ws: true, wide: true });
-  const marks = (t) => [...t.matchAll(/（(E\d[a-z]?)）|(E\d)）/g)].map((m) => m[1] || m[2]);
+  const marks = (t) => [...t.matchAll(/（([EF]\d[a-z]?)）|([EF]\d)）/g)].map((m) => m[1] || m[2]);
   const found = new Set(); let extra = 0; const ex = [];
   for (const it of r.items) {
     const m = [...new Set([...marks(it.old), ...marks(it.neu)])].filter((x) => truth[x] && !found.has(x));
