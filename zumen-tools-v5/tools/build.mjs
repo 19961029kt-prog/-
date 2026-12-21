@@ -4,12 +4,12 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '5.13', DATE = '2026-12-22';
+const VERSION = '5.14', DATE = '2026-12-22';
 // DWG=acadrust：DWG を読む試作版（acadrust、MPL-2.0。tools/dwg-wasm-rs を先に cargo build）
 // DWG=libredwg：比べるための対照の試作版（LibreDWG を WebAssembly にした @mlightcad/libredwg-web、GPL-3.0）。どちらも本体とは別のファイル
 const DWG = process.env.DWG === '1' ? 'libredwg' : (process.env.DWG || '');
 if (DWG && !['acadrust', 'libredwg'].includes(DWG)) throw new Error('DWG は acadrust か libredwg');
-const out = process.argv[2] || join(root, 'dist', DWG === 'acadrust' ? `図面差分チェッカー_v${VERSION}_DWG試作.html` : DWG === 'libredwg' ? `図面差分チェッカー_v${VERSION}_DWG試作_LibreDWG対照.html` : `図面差分チェッカー_v${VERSION}.html`);
+const out = process.argv[2] || join(root, 'dist', DWG === 'acadrust' ? `SABUN_v${VERSION}_DWG試作.html` : DWG === 'libredwg' ? `SABUN_v${VERSION}_DWG試作_LibreDWG対照.html` : `SABUN_v${VERSION}.html`);
 const nm = (p) => join(root, 'node_modules', p);
 const rd = (p) => readFileSync(p, 'utf8');
 const between = (s, a, b) => { const i = s.indexOf(a); if (i < 0) throw new Error('見つからない: ' + a); const j = s.indexOf(b, i + a.length); if (j < 0) throw new Error('見つからない: ' + b); return s.slice(i + a.length, j); };
