@@ -310,7 +310,7 @@
         <td class="c">${it.ok ? '✓' : ''}</td><td>${esc(it.memo || '')}</td></tr>`;
     }).join('');
     const nOk = res.items.filter((x) => x.ok).length;
-    return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>差分レポート ${esc(P.files.a.name)} → ${esc(P.files.b.name)}</title>
+    return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>SABUN 差分レポート ${esc(P.files.a.name)} → ${esc(P.files.b.name)}</title>
 <style>
 body{font-family:system-ui,"Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;color:#1c2128;margin:24px;font-size:13px;line-height:1.6}
 h1{font-size:20px;margin:0 0 6px}.meta{color:#5f6873;margin:0 0 12px}.meta b{color:#1c2128}
@@ -323,12 +323,12 @@ td.o{color:#5a1010}td.n{color:#0c2a5c}code{font-size:11px;background:#eef0f3;pad
 .foot{color:#5f6873;margin-top:14px;font-size:12px}
 @media print{body{margin:10mm}tr{page-break-inside:avoid}}
 </style></head><body>
-<h1>差分レポート（${esc(m.title)}）</h1>
+<h1>SABUN 差分レポート（${esc(m.title)}）</h1>
 <p class="meta">旧版：<b>${esc(P.files.a.name)}</b>　→　新版：<b>${esc(P.files.b.name)}</b><br>作成：${esc(Z.fmtDate(new Date()))}　確認済み ${nOk} / ${res.items.length} 件</p>
 <div class="sum">${res.items.length ? st.map(([, n, lab]) => `<div><b>${n}</b>${esc(lab)}</div>`).join('') : '<div><b>違いは見つかりませんでした</b></div>'}</div>
 ${cfg.reportExtra ? cfg.reportExtra(res, P) : ''}
 ${res.items.length ? `<table><thead><tr><th>番号</th><th>種類</th><th>場所</th><th>旧版</th><th>新版</th><th>確認</th><th>メモ</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
-<p class="foot">図面差分チェッカー 版${Z.VERSION || "5"} で作成。比較結果は確認のお手伝いです。最後は必ず原本で確かめてください。</p>
+<p class="foot">SABUN 版${Z.VERSION || "5"} で作成。比較結果は確認のお手伝いです。最後は必ず原本で確かめてください。</p>
 ${autoPrint ? '<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script>' : ''}
 </body></html>`;
   };

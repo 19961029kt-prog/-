@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '5.12', DATE = '2026-12-20';
+const VERSION = '5.13', DATE = '2026-12-22';
 // DWG=acadrust：DWG を読む試作版（acadrust、MPL-2.0。tools/dwg-wasm-rs を先に cargo build）
 // DWG=libredwg：比べるための対照の試作版（LibreDWG を WebAssembly にした @mlightcad/libredwg-web、GPL-3.0）。どちらも本体とは別のファイル
 const DWG = process.env.DWG === '1' ? 'libredwg' : (process.env.DWG || '');
@@ -80,14 +80,14 @@ const html0 = `<!doctype html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>図面差分チェッカー</title>
+<title>SABUN</title>
 <meta name="description" content="図面・文章のPDF・スライドのPDF・Word・Excel・PowerPoint の旧版と新版を比べ、違う所に色を付けて示します。処理はすべてブラウザ内で行い、ファイルは送信されません。">
 <style>${css44}
 ${appCss}</style>
 </head>
 <body>
 <header class="appbar"><div class="appbar-in">
-  <button class="brand" id="goHome" title="トップ（種類を選ぶ）に戻る">${ICON}図面差分チェッカー <small>版 ${VERSION}（${DATE}）</small></button>
+  <button class="brand" id="goHome" title="トップ（種類を選ぶ）に戻る">${ICON}SABUN <small>版 ${VERSION}（${DATE}）</small></button>
   <nav class="modetabs" id="modeTabs" aria-label="比べるファイルの種類"></nav>
 </div></header>
 <main>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>図面差分チェッカー</title>
+<title>SABUN</title>
 <meta name="description" content="旧版と新版の図面PDFを重ねて、削除=赤・追加=青で変更点をハイライトします。CAD出力の超長尺図面・スキャン図面に対応。処理はすべてブラウザ内で行い、ファイルは送信されません。">
 <style>
 :root {
@@ -339,7 +339,7 @@ tbody tr:hover, tbody tr.sel { background: var(--surface-2); }
 </head>
 <body>
 <main>
-  <h1>図面差分チェッカー <small style="font-size:12px;font-weight:400;color:var(--muted)">版 4.4（2026-12-16）</small></h1>
+  <h1>SABUN <small style="font-size:12px;font-weight:400;color:var(--muted)">版 4.4（2026-12-16）</small></h1>
   <p class="lead">旧版と新版の図面PDFを重ね、<b style="color:var(--removed)">削除＝赤</b>、<b style="color:var(--added)">追加＝青</b>で変更点をハイライトします。CADから出力した超長尺・極小文字の図面にも、スキャン図面にも使えます。</p>
   <div class="privacy">🔒 図面はこのPCのブラウザ内だけで処理されます。どこにも送信されません。</div>
 
@@ -3881,7 +3881,7 @@ function findRegions(removed, added, w, h, p, recolor) {
     };
     const total = all.reduce((a, r) => a + (r.regions ? r.regions.length : 0), 0);
     const moves = all.reduce((a, r) => a + (r.regions || []).filter((g) => g.move && g.move.role === 'from').length, 0);
-    await put([{ text: '図面差分レポート', size: 20, bold: true },
+    await put([{ text: 'SABUN 差分レポート（図面）', size: 20, bold: true },
       { text: `旧版：${state.oldName}`, size: 10 }, { text: `新版：${state.newName}`, size: 10 },
       { text: `作成：${new Date().toLocaleString('ja-JP')}　比較したページ：${all.length} ページ　変更箇所：合計 ${total} 件${moves ? `（うち移動 ${moves} 件）` : ''}`, size: 10 },
       ...(all.some((r) => r.area) ? [{ text: `比べる範囲：${areaText(all.find((r) => r.area).area)}。範囲の外（除いた範囲）の変更は載せていません。`, size: 10, bold: true }] : []),
@@ -4012,7 +4012,7 @@ function findRegions(removed, added, w, h, p, recolor) {
       const ops = `q ${RANGE_RGB.join(' ')} RG ${fmt(lw)} w [6 4] 0 d ${fmt(R[0])} ${fmt(R[1])} ${fmt(R[2] - R[0])} ${fmt(R[3] - R[1])} re S Q`;
       const Rr = [R[0] - lw, R[1] - lw, R[2] + lw, R[3] + lw];
       page.node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Square', Rect: Rr, F: 4, C: RANGE_RGB, BS: { W: lw, S: 'D', D: [6, 4] },
-        T: hex('図面差分チェッカー'), Subj: hex('比べた範囲'), Contents: hex(A.mode === 'in' ? 'この範囲だけを比べました' : 'この範囲を除いて比べました'),
+        T: hex('SABUN'), Subj: hex('比べた範囲'), Contents: hex(A.mode === 'in' ? 'この範囲だけを比べました' : 'この範囲を除いて比べました'),
         NM: hex(`zdc-${r.page}-area`), M: hex(now), AP: { N: form(Rr, ops) } })));
     }
     r.regions.forEach((g, i) => {
@@ -4024,7 +4024,7 @@ function findRegions(removed, added, w, h, p, recolor) {
       const label = `${i + 1}`, kind = kindOf(g)[1], notes = notesOf(g, i).join(' / ');
       const text = `No.${label}（${kind}）${notes ? '：' + notes : ''}${g.memo ? '　メモ：' + g.memo : ''}${g.ok ? '　確認済み' : ''}`;
       const cloudRef = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Square', Rect: Rr, RD: [ext, ext, ext, ext], F: 4, C: CLOUD_RGB, CA: 1,
-        BS: { W: lw, S: 'S' }, BE: { S: 'C', I: 1 }, T: hex('図面差分チェッカー'), Subj: hex(`変更箇所 ${label}`), Contents: hex(text),
+        BS: { W: lw, S: 'S' }, BE: { S: 'C', I: 1 }, T: hex('SABUN'), Subj: hex(`変更箇所 ${label}`), Contents: hex(text),
         NM: hex(`zdc-${r.page}-${label}`), M: hex(now), AP: { N: form(Rr, ops) } }));
       page.node.addAnnot(cloudRef);
       // 番号の札：雲の外側の候補の位置から、ほかの変更箇所の枠・ほかの札・ページの外にかからない所を選ぶ（画面の向きで考える）
@@ -4040,7 +4040,7 @@ function findRegions(removed, added, w, h, p, recolor) {
       const TR = rectPdf([[tag[0], tag[1]], [tag[2], tag[1]], [tag[2], tag[3]], [tag[0], tag[3]]]);
       const tops = `q ${CLOUD_RGB.join(' ')} rg 0 0 ${fmt(tw)} ${fmt(th)} re f BT /Helv ${fmt(fs)} Tf 1 1 1 rg ${fmt(fs * 0.4)} ${fmt(th * 0.27)} Td (${label}) Tj ET Q`;
       page.node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'FreeText', Rect: TR, F: 4, Contents: hex(label), DA: L.PDFString.of(`/Helv ${fmt(fs)} Tf 1 1 1 rg`), Q: 1,
-        C: CLOUD_RGB, IRT: cloudRef, RT: 'Group', T: hex('図面差分チェッカー'), Subj: hex(`変更箇所 ${label} の番号`), NM: hex(`zdc-${r.page}-${label}-no`), M: hex(now),
+        C: CLOUD_RGB, IRT: cloudRef, RT: 'Group', T: hex('SABUN'), Subj: hex(`変更箇所 ${label} の番号`), NM: hex(`zdc-${r.page}-${label}-no`), M: hex(now),
         AP: { N: form([0, 0, tw, th], tops, M) } })));
       info.push({ page: r.page, pn: PN(r.page), no: i + 1, inner: R, outer: Rr, box: rectPdf([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]), tag: TR });
     });
@@ -4374,7 +4374,7 @@ function findRegions(removed, added, w, h, p, recolor) {
     $('progress').classList.add('on'); $('barFill').style.width = `${pct}%`;
     // 別のタブやアプリを見ている間は、ブラウザが省電力のためこのタブの処理を大きく遅くする
     $('progMsg').textContent = (state.threeLabel ? `${state.threeLabel}：` : '') + msg + (document.hidden ? '　※このタブを表示したままにすると速く終わります' : '');
-    if (state.busy) { if (document.hidden) state.wentHidden = true; document.title = `(${Math.round(pct)}%) 比較中 - 図面差分チェッカー`; }
+    if (state.busy) { if (document.hidden) state.wentHidden = true; document.title = `(${Math.round(pct)}%) 比較中 - SABUN`; }
   }
   // 比較中にタブが裏に回ったことを記録し、終わったらタブの題名で知らせる
   document.addEventListener('visibilitychange', () => {

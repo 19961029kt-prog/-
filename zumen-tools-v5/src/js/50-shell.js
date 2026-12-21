@@ -44,7 +44,7 @@
     document.querySelectorAll('.modetab[aria-current]').forEach((b) => b.setAttribute('aria-current', 'page'));
     current = id;
     const m = ui.mode(id);
-    document.title = m ? `${m.title}の比較 - 図面差分チェッカー` : '図面差分チェッカー';
+    document.title = m ? `${m.title}の比較 - SABUN` : 'SABUN';
     if (id !== 'home') G.scrollTo && G.scrollTo({ top: 0 });
     const files = opt.files || [];
     if (id === 'drawing') {
