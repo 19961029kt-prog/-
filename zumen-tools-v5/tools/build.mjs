@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '5.16', DATE = '2026-12-22';
+const VERSION = '5.17', DATE = '2026-12-23';
 // DWG=acadrust：DWG を読む試作版（acadrust、MPL-2.0。tools/dwg-wasm-rs を先に cargo build）
 // DWG=libredwg：比べるための対照の試作版（LibreDWG を WebAssembly にした @mlightcad/libredwg-web、GPL-3.0）。どちらも本体とは別のファイル
 const DWG = process.env.DWG === '1' ? 'libredwg' : (process.env.DWG || '');
@@ -43,7 +43,7 @@ const pack = (dir, re, strip) => { const o = {}; for (const f of readdirSync(dir
 const cmaps = pack(join(pdfjs, 'cmaps'), /\.bcmap$/, true);
 const fonts = pack(join(pdfjs, 'standard_fonts'), /\.(pfb|ttf)$/, false);
 
-const JS = ['00-core', '10-diff', '21-docx', '22-xlsx', '23-pptx', '24-pdftext', '25-pdfvisual', '30-compare', '40-ui', '41-mode-text', '42-mode-slides', '43-mode-excel', '50-shell']
+const JS = ['00-core', '10-diff', '21-docx', '22-xlsx', '23-pptx', '24-pdftext', '25-pdfvisual', '30-compare', '31-annotate', '40-ui', '41-mode-text', '42-mode-slides', '43-mode-excel', '50-shell']
   .map((f) => `// ===== ${f}.js =====\n` + rd(join(root, 'src', 'js', f + '.js'))).join('\n');
 const appCss = rd(join(root, 'src', 'css', 'app.css'));
 const boot = rd(join(root, 'src', 'boot.js'));

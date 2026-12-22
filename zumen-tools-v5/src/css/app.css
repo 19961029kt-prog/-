@@ -190,3 +190,34 @@
 .grid tr.flash td { animation: flash 1.2s ease-out; }
 .fnote { font-size: 12px; color: var(--muted); margin-top: 6px; }
 .sheetmsg { padding: 30px; text-align: center; color: var(--muted); }
+
+/* ===== 版5.17：文書の変更の見せ方（種別・直前の見出し・一言・旧→新の対照・まとめ方と絞り込み）=====
+   参照：GitHub のプルリクエストの差分表示（split view）。色は版4.4の4色（消えた＝#e60000、増えた＝#005ae6、書き換え、移動）だけで、新しい色は足さない。
+   文字の大きさは 14px を基準に 1.333 の比（10.5→12、14、18.7）。階層は太さと不透明度で作る。余白は 4・8・12px、角丸は 4px（しるし）と 999px（絞り込み） */
+.kb { display: inline-block; font-size: 11px; line-height: 16px; font-weight: 600; color: var(--text); opacity: .72; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; vertical-align: 1px; white-space: nowrap; }
+.dlist .gist, .selbox .gist { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin-top: 4px; line-height: 1.5; }
+.dlist .ex { display: block; margin-top: 2px; line-height: 1.6; }
+.dlist .ex del, .legend del { background: rgba(230,0,0,.14); color: var(--removed); text-decoration: line-through; text-decoration-thickness: 1.5px; border-radius: 2px; padding: 0 1px; }
+.dlist .ex ins, .legend ins { background: rgba(0,90,230,.12); color: var(--added); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; border-radius: 2px; padding: 0 1px; }
+.dlist .ex .more { opacity: .72; }
+.dlist tr.grp td { position: sticky; top: 0; z-index: 1; background: var(--surface-2); font-size: 12px; font-weight: 700; color: var(--text); padding: 4px 8px; }
+.dlist tr.grp td span { font-weight: 400; opacity: .72; margin-left: 8px; }
+.dlist .offnote { font-size: 12px; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.dtools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
+.dtools .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.dtools .seg button { font: inherit; font-size: 12px; border: 0; background: var(--surface); color: var(--text); opacity: .72; padding: 4px 8px; cursor: pointer; }
+.dtools .seg button + button { border-left: 1px solid var(--border); }
+.dtools .seg button[aria-pressed="true"] { background: var(--surface-2); opacity: 1; font-weight: 700; }
+.dtools .kf { display: flex; flex-wrap: wrap; gap: 4px; }
+.dtools .kf button { font: inherit; font-size: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 2px 8px; cursor: pointer; }
+.dtools .kf button span { margin-left: 4px; opacity: .72; }
+.dtools .kf button[aria-pressed="true"] { background: var(--surface-2); font-weight: 700; }
+.dtools .kf button[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+.tdiff tr.gh td { padding: 8px 10px 0; border-bottom: 0; font-size: 12px; line-height: 1.5; color: var(--text); cursor: pointer; }
+.tdiff tr.gh td .kb { margin-right: 8px; }
+.tdiff tr.gh td .hp { opacity: .72; margin-right: 12px; }
+.tdiff tr.gh td b { font-size: 13px; font-weight: 600; }
+.tdiff tr.gh + tr td { border-top: 0; }
+.legend { display: inline-flex; gap: 8px; font-size: 12px; align-items: center; }
+.dlist .wh.hl2 { display: block; margin-top: 2px; }
+.dlist .gist { margin-top: 2px; }

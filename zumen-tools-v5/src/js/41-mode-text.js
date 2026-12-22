@@ -27,6 +27,7 @@
       body.innerHTML = `
         <div class="toolbar">
           <label class="chk"><input type="checkbox" data-v="only" checked> 変更のある所だけ表示（前後1段落つき）</label>
+          <span class="legend"><del>消えた文字</del><ins>増えた文字</ins></span>
           ${isPdf ? '<label class="chk"><input type="checkbox" data-v="origin" checked> 原本のページも並べて表示</label>' : ''}
           <span class="sp"></span>
           <button class="ghost" data-v="prev">◀ 前の変更</button><button class="ghost" data-v="next">次の変更 ▶</button>
@@ -38,15 +39,21 @@
           ${ui.sideHtml()}
         </div>`;
       P.expanded = new Set();
+      // 版5.17：一覧の上に、まとめ方（番号順・見出しごと・種別ごと）と、種別での絞り込み
+      P.group = P.group || 'no'; P.kindOff = P.kindOff || new Set();
+      const tools = document.createElement('div'); tools.className = 'dtools'; tools.setAttribute('data-el', 'dtools');
+      P.el('dlist').before(tools);
       const only = body.querySelector('[data-v="only"]');
       only.onchange = () => drawTable(res, P);
       body.querySelector('[data-v="prev"]').onclick = () => ui.step(P, -1);
       body.querySelector('[data-v="next"]').onclick = () => ui.step(P, 1);
       if (isPdf) body.querySelector('[data-v="origin"]').onchange = (e) => { P.el('origin').classList.toggle('on', e.target.checked && !!P.sel); if (P.sel) showOrigin(P.sel, P); };
       drawTable(res, P);
-      ui.renderList(P, P.el('dlist'), res.items, { empty: '違いは見つかりませんでした' });
+      drawTools(res, P); drawList(res, P);
       ui.updateProgress(P); ui.renderSel(P);
     },
+    // 前の変更・次の変更（N・P キー）は、一覧に見えている順に動く
+    order(P) { return listGroups(P.res, P).flatMap((g) => g.items); },
     focus(it, P) {
       const tr = P.el('tdiff').querySelector(`tr[data-item="${it.no}"]`);
       if (!tr) { // 畳んだ所にある → 開く
@@ -58,6 +65,50 @@
       if (P.cfg.mode === 'pdftext') showOrigin(it, P);
     },
   };
+  // ---------- 一覧のまとめ方と絞り込み（版5.17） ----------
+  const kindsOf = (res) => Z.KINDS.filter((k) => res.items.some((it) => it.kind === k));
+  function listGroups(res, P) {
+    const items = res.items.filter((it) => !it.kind || !P.kindOff.has(it.kind));
+    if (P.group === 'kind') return kindsOf(res).map((k) => ({ label: k, items: items.filter((it) => it.kind === k) })).filter((g) => g.items.length);
+    if (P.group === 'head') {
+      const m = new Map();
+      for (const it of items) { const key = ui.headText(it); if (!m.has(key)) m.set(key, []); m.get(key).push(it); }
+      return [...m].map(([label, xs]) => ({ label, items: xs }));
+    }
+    return [{ label: '', items }];
+  }
+  function drawTools(res, P) {
+    const box = P.el('dtools'); if (!box) return;
+    const ks = kindsOf(res);
+    if (!res.items.length || !ks.length) { box.innerHTML = ''; return; }
+    const cnt = (k) => res.items.filter((it) => it.kind === k).length;
+    box.innerHTML = `<div class="seg" role="group" aria-label="一覧のまとめ方">${[['no', '番号順'], ['head', '見出しごと'], ['kind', '種別ごと']].map(([v, l]) => `<button type="button" data-g="${v}" aria-pressed="${P.group === v}">${l}</button>`).join('')}</div>
+      <div class="kf" role="group" aria-label="種別で絞り込む">${ks.map((k) => `<button type="button" data-k="${esc(k)}" aria-pressed="${!P.kindOff.has(k)}">${esc(k)}<span>${cnt(k)}</span></button>`).join('')}</div>`;
+    box.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { P.group = b.dataset.g; drawTools(res, P); drawList(res, P); });
+    box.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
+      const k = b.dataset.k;
+      if (P.kindOff.has(k)) P.kindOff.delete(k); else if (P.kindOff.size < ks.length - 1) P.kindOff.add(k);   // 全部は外さない
+      drawTools(res, P); drawList(res, P); drawTable(res, P);
+    });
+  }
+  function drawList(res, P) {
+    const groups = listGroups(res, P), shown = groups.reduce((n, g) => n + g.items.length, 0);
+    const off = res.items.length - shown;
+    ui.renderList(P, P.el('dlist'), groups.flatMap((g) => g.items), { empty: res.items.length ? '選んだ種別の変更はありません' : '違いは見つかりませんでした', groups: P.group === 'no' ? null : groups, rowHtml: (it) => rowHtml(it, P) });
+    if (off > 0) P.el('dlist').insertAdjacentHTML('afterbegin', `<div class="offnote">${off}件は種別の絞り込みで隠しています</div>`);
+  }
+  function excerpt(it, P) {
+    if (it.t === 'chg') { const r = P.res.rows[it.row]; const segs = (r && r.segs) || Z.diffText(it.old, it.neu); return Z.segsExcerpt(segs, 10, 2); }
+    if (it.t === 'ins') return `<ins>${esc(Z.clip(it.neu.replace(/\s+/g, ' '), 60))}</ins>`;
+    if (it.t === 'del') return `<del>${esc(Z.clip(it.old.replace(/\s+/g, ' '), 60))}</del>`;
+    return esc(Z.clip((it.neu || it.old).replace(/\s+/g, ' '), 60));
+  }
+  function rowHtml(it, P) {
+    return `${it.kind ? `<span class="kb">${esc(it.kind)}</span> ` : ''}
+      ${it.gist ? `<span class="gist">${esc(it.gist)}</span>` : ''}
+      <span class="wh hl2">${esc(it.where)}${it.head ? `　${esc(ui.headText(it))}` : ''}</span>
+      <span class="sum">${it.memo ? `<span class="memo">${esc(it.memo)}</span>` : ''}<span class="ex">${excerpt(it, P)}</span></span>`;
+  }
   function scrollInto(box, el) {
     const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
     if (r.top < b.top + 30 || r.bottom > b.bottom) box.scrollTop += r.top - b.top - box.clientHeight / 3;
@@ -73,7 +124,8 @@
     const rows = res.rows, n = rows.length;
     // 表示する行：変更の行と、その前後1行
     const show = new Uint8Array(n);
-    rows.forEach((r, k) => { if ((r.t !== 'eq' && r.t !== 'seg') || !only) { show[k] = 1; if (k > 0) show[k - 1] = 1; if (k < n - 1) show[k + 1] = 1; } });
+    const off = (r) => r.item && r.item.kind && P.kindOff && P.kindOff.has(r.item.kind);
+    rows.forEach((r, k) => { if ((r.t !== 'eq' && r.t !== 'seg' && !off(r)) || !only) { show[k] = 1; if (k > 0) show[k - 1] = 1; if (k < n - 1) show[k + 1] = 1; } });
     const out = [];
     let k = 0;
     while (k < n) {
@@ -94,6 +146,7 @@
         if (a) o = `<span class="mvn">↓ 移動しました（新版の${esc(blkPlace(B[r.moveTo]))}へ）</span>${o}`;
         if (b) nn = `<span class="mvn">↑ 移動してきました（旧版の${esc(blkPlace(A[r.moveFrom]))}から）</span>${nn}`;
       }
+      if (it && it.gist !== undefined && cls) out.push(`<tr class="gh t-${r.t}" data-gh="${it.no}"><td></td><td colspan="2">${it.kind ? `<span class="kb">${esc(it.kind)}</span>` : ''}<span class="hp">${esc(ui.headText(it, r.t === 'mov' && a && !b))}</span>${it.gist ? `<b>${esc(it.gist)}</b>` : ''}</td></tr>`);
       out.push(`<tr class="${cls}" ${it ? `data-item="${it.no}"` : ''}>
         <td class="no">${it ? `<b>${it.no}</b>` : ''}</td>
         <td class="o${a ? '' : ' empty'}${hd(a)}">${a ? blockHtml(a) + o : ''}</td>
@@ -105,7 +158,7 @@
     box.innerHTML = `<table><colgroup><col style="width:46px"><col><col></colgroup><thead><tr><th></th><th class="o">旧版：${esc(P.files.a.name)}</th><th class="n">新版：${esc(P.files.b.name)}</th></tr></thead><tbody>${out.join('') || '<tr><td colspan="3" class="empty">内容がありません</td></tr>'}</tbody></table>`;
     box.scrollTop = st;
     box.querySelectorAll('tr.fold').forEach((tr) => tr.onclick = () => { const [s, e] = tr.dataset.fold.split('-').map(Number); for (let i = s; i < e; i++) P.expanded.add(i); drawTable(res, P); });
-    box.querySelectorAll('tr[data-item]').forEach((tr) => tr.onclick = () => { const it = res.items.find((x) => String(x.no) === tr.dataset.item); if (it) ui.select(P, it, 'table'); });
+    box.querySelectorAll('tr[data-item], tr[data-gh]').forEach((tr) => tr.onclick = () => { const it = res.items.find((x) => String(x.no) === (tr.dataset.item || tr.dataset.gh)); if (it) ui.select(P, it, 'table'); });
     if (P.sel) { const tr = box.querySelector(`tr[data-item="${P.sel.no}"]`); if (tr) tr.classList.add('cur'); }
   }
   const blkPlace = (b) => (b ? (b.page ? `p.${b.page}` : b.loc) : '');
@@ -169,6 +222,7 @@
       a.blocks = a.blocksRes.blocks; b.blocks = b.blocksRes.blocks;
       await P.progress('段落どうしを合わせています…', 50);
       const res = Z.compareBlocks(a.blocks, b.blocks, { ...o, reseg: true });
+      Z.annotate(res, a.blocks, b.blocks, 'pdftext');   // 版5.17：種別・直前の見出し・一言（表示だけ。件数・CSV は変えない）
       const warn = [];
       if (o.skipHf && (a.blocksRes.hidden || b.blocksRes.hidden)) warn.push(`ヘッダー・フッター・ページ番号と思われる行（旧版 ${a.blocksRes.hidden} 行・新版 ${b.blocksRes.hidden} 行）は比べていません。それらも比べたいときは「ヘッダー・フッター・ページ番号を除く」を外してください。`);
       if (res.regrouped > 0) warn.push(`段落の区切り方だけが違う所や、1つの変更が段落のかけらに分かれた所は、まとめて1件にしています（まとめる前より ${res.regrouped} 件少なくなっています）。`);
@@ -190,7 +244,7 @@
       if (!d.blocks.length) throw Z.userError(`「${file.name}」には文字が見つかりませんでした。`);
       return { ...d, infoText: `段落 ${d.info.paragraphs} ・表 ${d.info.tables} ・画像 ${d.info.images}${d.info.tracked ? '・変更履歴あり（反映後の文章で比べます）' : ''}` };
     },
-    async compare(a, b, o) { return Z.compareBlocks(a.blocks, b.blocks, o); },
+    async compare(a, b, o) { return Z.annotate(Z.compareBlocks(a.blocks, b.blocks, o), a.blocks, b.blocks, 'word'); },
     stats, view,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

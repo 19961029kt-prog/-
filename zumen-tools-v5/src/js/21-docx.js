@@ -65,7 +65,7 @@
       paraNo++;
       if (inf.level && where === 'body') section = text.trim();
       blocks.push({
-        text, kind: inf.level ? 'h' : 'p', level: inf.level, list: inf.isList, section: inf.level ? text.trim() : section,
+        text, kind: inf.level ? 'h' : 'p', level: inf.level, list: inf.isList, style: inf.style || '', section: inf.level ? text.trim() : section,
         loc: where === 'body' ? (inf.level ? `見出し${inf.level}` : `段落`) : where,
       });
       flushBoxes(where);

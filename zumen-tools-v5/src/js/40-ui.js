@@ -236,13 +236,15 @@
 
   // ---------- 変更の一覧（右側）と、選んだ変更の詳しい表示 ----------
   // items：一覧に出す変更。P.sel：選んでいる変更
+  // opt.groups：[{ label, items }] で見出しをはさんで並べる（版5.17）。opt.rowHtml(it)：場所の後ろに出す追加の行（種別・一言・旧→新の対照など）
   ui.renderList = (P, box, items, opt) => {
     opt = opt || {};
     if (!items.length) { box.innerHTML = `<div class="empty" style="padding:12px">${esc(opt.empty || '違いはありません')}</div>`; return; }
-    const rows = items.map((it) => `<tr data-no="${it.no}" class="${it.ok ? 'okrow' : ''} ${P.sel === it ? 'sel' : ''}">
+    const one = (it) => `<tr data-no="${it.no}" class="${it.ok ? 'okrow' : ''} ${P.sel === it ? 'sel' : ''}">
       <td class="ckc"><input type="checkbox" ${it.ok ? 'checked' : ''} title="確認済みにする" aria-label="確認済み"></td>
-      <td><span class="chip ${it.t}">${esc(it.label)}</span> <b class="num">#${it.no}</b> <span class="wh">${esc(it.where)}</span>
-        <span class="sum">${it.memo ? `<span class="memo">${esc(it.memo)}</span>` : ''}${esc(Z.clip(it.summary || [it.old, it.neu].filter(Boolean).join(' → '), 90))}</span></td></tr>`).join('');
+      <td><span class="chip ${it.t}">${esc(it.label)}</span> <b class="num">#${it.no}</b> ${opt.rowHtml ? opt.rowHtml(it) : `<span class="wh">${esc(it.where)}</span>
+        <span class="sum">${it.memo ? `<span class="memo">${esc(it.memo)}</span>` : ''}${esc(Z.clip(it.summary || [it.old, it.neu].filter(Boolean).join(' → '), 90))}</span>`}</td></tr>`;
+    const rows = opt.groups ? opt.groups.map((g) => `<tr class="grp"><td colspan="2">${esc(g.label)}<span>${g.items.length}件</span></td></tr>${g.items.map(one).join('')}`).join('') : items.map(one).join('');
     box.innerHTML = `<table><tbody>${rows}</tbody></table>`;
     box.querySelectorAll('tr[data-no]').forEach((tr) => {
       const it = items.find((x) => String(x.no) === tr.dataset.no);
@@ -277,7 +279,10 @@
     const segs = it.segs || (it.t === 'chg' && it.old && it.neu && !it.fOld && !it.fNew ? Z.diffText(it.old, it.neu) : null);
     const o = segs ? Z.segsHtml(segs, 'old') : esc(it.old), n = segs ? Z.segsHtml(segs, 'new') : esc(it.neu);
     const fo = it.fOld ? `<br><code>${esc(it.fOld)}</code>` : '', fn = it.fNew ? `<br><code>${esc(it.fNew)}</code>` : '';
-    box.innerHTML = `<div><span class="chip ${it.t}">${esc(it.label)}</span> <b>#${it.no}</b> ${esc(it.where)}${it.section ? ` <span class="wh">／${esc(Z.clip(it.section, 30))}</span>` : ''}</div>
+    // 版5.17：文書の変更は、種別・直前の見出し（章・節）・一言も示す
+    const hd = it.head ? ui.headText(it) : (it.section ? Z.clip(it.section, 30) : '');
+    box.innerHTML = `<div><span class="chip ${it.t}">${esc(it.label)}</span> <b>#${it.no}</b> ${it.kind ? `<span class="kb">${esc(it.kind)}</span> ` : ''}${esc(it.where)}${hd ? ` <span class="wh">／${esc(hd)}</span>` : ''}</div>
+      ${it.gist ? `<div class="gist">${esc(it.gist)}</div>` : ''}
       ${it.summary && (it.geo || !(it.old || it.neu)) ? `<div style="margin-top:4px">${esc(it.summary)}</div>` : ''}
       ${it.old || it.neu || fo || fn ? `<div class="ov">${it.old || fo ? `<span>旧</span><div class="o">${o}${fo}</div>` : ''}${it.neu || fn ? `<span>新</span><div class="n">${n}${fn}</div>` : ''}</div>` : ''}
       <div class="row2"><label style="display:inline-flex;gap:4px;align-items:center;font-weight:700;cursor:pointer"><input type="checkbox" ${it.ok ? 'checked' : ''}> 確認済み</label>
@@ -295,6 +300,11 @@
     box.querySelector('[data-sel="prev"]').onclick = () => ui.step(P, -1);
     box.querySelector('[data-sel="next"]').onclick = () => ui.step(P, 1);
   };
+  // 直前の見出し（章・節）を「第1章 点検の対象 ＞ 1.1 測定」の形に。見出しの無い所は「最初の見出しより前」
+  ui.headText = (it, from) => {
+    const h = (from ? it.headFrom : it.head) || [];
+    return h.length ? h.slice(-2).map((x) => Z.clip(x, 22)).join(' ＞ ') : '最初の見出しより前';
+  };
   // 右側（選んだ変更＋確認の進み具合＋一覧）のひな形
   ui.sideHtml = () => `<div><div class="selbox" data-el="selbox"></div><div class="ckprog" data-el="ckprog"></div><div class="dlist" data-el="dlist"></div></div>`;
 
@@ -305,7 +315,7 @@
     const rows = res.items.map((it) => {
       const segs = it.segs || (it.t === 'chg' && it.old && it.neu && !it.fOld && !it.fNew ? Z.diffText(it.old, it.neu) : null);
       const o = segs ? Z.segsHtml(segs, 'old') : esc(it.old), n = segs ? Z.segsHtml(segs, 'new') : esc(it.neu);
-      return `<tr class="${it.ok ? 'ok' : ''}"><td class="c">${it.gno || it.no}</td><td><span class="k ${it.t}">${esc(it.label)}</span></td><td>${esc(it.where)}${it.sheet && cfg.mode === 'excel' ? `<br><small>${esc(it.sheet)}</small>` : ''}</td>
+      return `<tr class="${it.ok ? 'ok' : ''}"><td class="c">${it.gno || it.no}</td><td><span class="k ${it.t}">${esc(it.label)}</span>${it.kind ? `<br><small>${esc(it.kind)}</small>` : ''}</td><td>${esc(it.where)}${it.sheet && cfg.mode === 'excel' ? `<br><small>${esc(it.sheet)}</small>` : ''}${it.head ? `<br><small>${esc(ui.headText(it))}</small>` : ''}${it.gist ? `<br><b class="g">${esc(it.gist)}</b>` : ''}</td>
         <td class="o">${o}${it.fOld ? `<br><code>${esc(it.fOld)}</code>` : ''}${!it.old && !it.fOld && it.summary ? `<small>${esc(it.summary)}</small>` : ''}</td><td class="n">${n}${it.fNew ? `<br><code>${esc(it.fNew)}</code>` : ''}</td>
         <td class="c">${it.ok ? '✓' : ''}</td><td>${esc(it.memo || '')}</td></tr>`;
     }).join('');
@@ -319,7 +329,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #d9dde3;padding
 th{background:#eef0f3;white-space:nowrap}td.c{text-align:center;white-space:nowrap}tr.ok td{color:#6b7480}
 .k{display:inline-block;border-radius:5px;padding:0 6px;color:#fff;font-size:12px;white-space:nowrap}.k.chg{background:#7a3db8}.k.ins{background:#005ae6}.k.del{background:#e60000}.k.mov{background:#0a8f6a}
 del{background:#fbd5d5;color:#b00000;text-decoration:line-through}ins{background:#d3e3fb;color:#003fa6;text-decoration:underline}
-td.o{color:#5a1010}td.n{color:#0c2a5c}code{font-size:11px;background:#eef0f3;padding:0 3px}small{color:#5f6873}
+td.o{color:#5a1010}td.n{color:#0c2a5c}code{font-size:11px;background:#eef0f3;padding:0 3px}small{color:#5f6873}b.g{font-size:12px;font-weight:600}
 .foot{color:#5f6873;margin-top:14px;font-size:12px}
 @media print{body{margin:10mm}tr{page-break-inside:avoid}}
 </style></head><body>
