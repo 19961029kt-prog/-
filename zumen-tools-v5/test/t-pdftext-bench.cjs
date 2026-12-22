@@ -10,7 +10,7 @@ const open = (f) => pdfjsLib.getDocument({ data: new Uint8Array(fs.readFileSync(
   const a = await Z.pdfPagesText(await open(path.join(dir, 'doc_old.pdf'))), b = await Z.pdfPagesText(await open(path.join(dir, 'doc_new.pdf')));
   const U = process.env.UNIT || 'sent'; const pb = (x) => { const r = Z.pdfBlocks(x, { unit: U === 'line' ? 'line' : 'para' }); return { blocks: U === 'sent' && Z.pdfSentences ? Z.pdfSentences(r.blocks) : r.blocks }; };
   const A = pb(a), B = pb(b);
-  const r = Z.compareBlocks(A.blocks, B.blocks, { ws: true, wide: true });
+  const r = Z.compareBlocks(A.blocks, B.blocks, { ws: true, wide: true, reseg: process.env.RESEG !== '0' });
   const marks = (t) => [...t.matchAll(/（([EF]\d[a-z]?)）|([EF]\d)）/g)].map((m) => m[1] || m[2]);
   const found = new Set(); let extra = 0; const ex = [];
   for (const it of r.items) {

@@ -13,19 +13,22 @@
     opt = opt || {};
     const norm = Z.normalizer(opt), tn = tokNorm(opt);
     const a = A.map((x) => ({ key: norm(x.text) })), b = B.map((x) => ({ key: norm(x.text) }));
-    const rows = Z.diffBlocks(a, b, { moves: opt.moves !== false });
+    let rows = Z.diffBlocks(a, b, { moves: opt.moves !== false });
+    // 段落の区切りの違いをまとめる（版5.15、文章のPDFだけ）：1つの変更が段落のかけらに割れたもの（分割）と、
+    // 中身の同じ文章が段落の区切りの違いだけで変わったように見えたもの（区切りだけの違い）を、文字の並びで見直す
+    if (opt.reseg && opt.ws) rows = regroup(rows, A, B, tn);
     const items = [];
     rows.forEach((r, k) => {
-      if (r.t === 'eq') return;
+      if (r.t === 'eq' || r.t === 'seg') return;
       if (r.t === 'mov' && r.b >= 0 && r.moveFrom != null) { r.item = rows[r.pairRow].item; return; } // 移動は1件にまとめる
-      const o = r.a >= 0 ? A[r.a] : null, n = r.b >= 0 ? B[r.b] : (r.moveTo != null ? B[r.moveTo] : null);
-      if (r.t === 'chg') r.segs = Z.diffText(o.text, n.text, tn);
+      const o = r.oa || (r.a >= 0 ? A[r.a] : null), n = r.ob || (r.b >= 0 ? B[r.b] : (r.moveTo != null ? B[r.moveTo] : null));
+      if (r.t === 'chg' && !r.segs) r.segs = Z.diffText(o.text, n.text, tn);
       const img = r.t === 'chg' && /^(［画像[^］]*］)+$/.test(norm(o.text)) && /^(［画像[^］]*］)+$/.test(norm(n.text));
       // 書き換えのうち、旧と新で同じ文字が7割に満たないもの（版5.12）：同じ位置の削除1件と追加1件が1件にまとまったことも考えられるので、一覧でそう示す
       const same = r.t === 'chg' && !img ? sameRatio(r.segs) : 1, big = r.t === 'chg' && !img && same < BIG_SAME;
       const it = {
         no: items.length + 1, t: r.t, label: img ? '画像の差し替え' : big ? BIG_LABEL : LABEL[r.t], big, row: k, a: r.a, b: r.t === 'mov' ? r.moveTo : r.b,
-        old: o ? o.text : '', neu: n ? n.text : '',
+        old: o ? o.text : '', neu: n ? n.text : '', oa: r.oa, ob: r.ob, parts: r.as || r.bs ? [(r.as || []).length, (r.bs || []).length] : null,
         where: whereOf(o, n, r.t),
         section: (n && n.section) || (o && o.section) || '',
         summary: img ? '画像が別のものに変わりました' : big ? `旧版と新版で同じ文字は${Math.round(same * 100)}%。別の段落の削除1件と追加1件が、同じ位置なので1件にまとまっているのかもしれません。` + Z.segsSummary(r.segs) : r.t === 'chg' ? Z.segsSummary(r.segs) : Z.clip((o || n).text.replace(/\s+/g, ' '), 60),
@@ -34,8 +37,79 @@
       r.item = it; items.push(it);
     });
     rows.forEach((r) => { if (r.t === 'mov' && !r.item && r.pairRow != null) r.item = rows[r.pairRow].item; });
-    return { rows, items, nA: A.length, nB: B.length };
+    return { rows, items, nA: A.length, nB: B.length, regrouped: rows.regrouped || 0 };
   };
+  // 変更の行が続く所（変わっていない段落・移動にはさまれた所）ごとに、旧と新の文字を並べて比べ直す（版5.15）
+  //   4文字以上続けて同じ所で、旧の段落と新の段落を結び、結ばれた段落のまとまりを1件とする。
+  //   まとまりの中に違う文字が無ければ「区切りだけの違い」（変更として数えない）。
+  //   同じ文字が4文字に満たない所では結ばない（「は」「、」だけが同じ、別々の段落をまとめないため）
+  const LINK = 4;
+  function regroup(rows, A, B, tn) {
+    const out = []; let k = 0; out.regrouped = 0;
+    const isCh = (r) => r.t === 'chg' || r.t === 'del' || r.t === 'ins';
+    while (k < rows.length) {
+      if (!isCh(rows[k])) { out.push(rows[k]); k++; continue; }
+      let e = k; while (e < rows.length && isCh(rows[e])) e++;
+      const run = rows.slice(k, e); k = e;
+      const oi = run.filter((r) => r.a >= 0).map((r) => r.a), ni = run.filter((r) => r.b >= 0).map((r) => r.b);
+      const total = oi.reduce((s, i) => s + A[i].text.length, 0) + ni.reduce((s, j) => s + B[j].text.length, 0);
+      if (run.length < 2 || !oi.length || !ni.length || total > 40000) { out.push(...run); continue; }
+      // 文字（空白を除く）と、その文字がどの段落のものか
+      const toks = (L, idx) => { const key = [], blk = []; for (const i of idx) for (const t of Z.tokenize(L[i].text)) { const x = tn(t); if (x) { key.push(x); blk.push(i); } } return { key, blk }; };
+      const TA = toks(A, oi), TB = toks(B, ni);
+      const ops = Z.diffKeys(TA.key, TB.key);
+      // まとまり（Union-Find）。旧の段落は 'a'+番号、新の段落は 'b'+番号
+      const par = new Map(); const f = (x) => { while (par.get(x) !== x) { par.set(x, par.get(par.get(x))); x = par.get(x); } return x; };
+      oi.forEach((i) => par.set('a' + i, 'a' + i)); ni.forEach((j) => par.set('b' + j, 'b' + j));
+      // 元の組（書き換え）はほどかない：まとめるだけで、分けることはしない
+      run.forEach((r) => { if (r.t === 'chg') { const x = f('a' + r.a), y = f('b' + r.b); if (x !== y) par.set(x, y); } });
+      const changed = new Set();
+      let q = 0;
+      while (q < ops.length) {
+        if (ops[q][0] === 'e') {
+          let w = q; while (w < ops.length && ops[w][0] === 'e') w++;
+          // 同じ所を、旧の段落と新の段落の組が変わらない区間に分け、4文字以上の区間だけで結ぶ（段落の境目で、1文字だけ隣の段落の文字と重なったものでは結ばない）
+          for (let z = q; z < w;) {
+            let y = z; const pa = TA.blk[ops[z][1]], pb = TB.blk[ops[z][2]];
+            while (y < w && TA.blk[ops[y][1]] === pa && TB.blk[ops[y][2]] === pb) y++;
+            if (y - z >= LINK) { const x1 = f('a' + pa), y1 = f('b' + pb); if (x1 !== y1) par.set(x1, y1); }
+            z = y;
+          }
+          q = w; continue;
+        }
+        const o = ops[q]; if (o[0] === 'd') changed.add('a' + TA.blk[o[1]]); else changed.add('b' + TB.blk[o[2]]); q++;
+      }
+      // 段落の文字がすべて空白などで、文字の並びに出てこない段落は、それだけで変更
+      oi.forEach((i) => { if (!TA.blk.includes(i)) changed.add('a' + i); }); ni.forEach((j) => { if (!TB.blk.includes(j)) changed.add('b' + j); });
+      const groups = new Map();
+      run.forEach((r, p) => {
+        for (const [key, side, idx] of [['a' + r.a, 'a', r.a], ['b' + r.b, 'b', r.b]]) {
+          if (idx < 0) continue;
+          const g = f(key); if (!groups.has(g)) groups.set(g, { p, as: [], bs: [], ch: false });
+          const G0 = groups.get(g); (side === 'a' ? G0.as : G0.bs).push(idx); if (changed.has(key)) G0.ch = true; G0.p = Math.min(G0.p, p);
+        }
+      });
+      const gs = [...groups.values()].sort((x, y) => x.p - y.p);
+      let before = run.length; const res = [];
+      for (const g of gs) {
+        g.as.sort((x, y) => x - y); g.bs.sort((x, y) => x - y);
+        if (g.as.length <= 1 && g.bs.length <= 1) {   // 元の行と同じ組なら、元の行のまま
+          const ga = g.as.length ? g.as[0] : -1, gb = g.bs.length ? g.bs[0] : -1;
+          const orig = run.find((r) => r.a === ga && r.b === gb);
+          if (orig && g.ch) { res.push(orig); continue; }
+        }
+        const join = (L, idx) => (idx.length ? { ...L[idx[0]], text: idx.map((i) => L[i].text).join(''), boxes: idx.flatMap((i) => L[i].boxes || []), parts: idx.flatMap((i) => L[i].parts || []) } : null);
+        const oa = join(A, g.as), ob = join(B, g.bs);
+        const t = !g.ch ? 'seg' : oa && ob ? 'chg' : oa ? 'del' : 'ins';
+        const r = { t, a: g.as.length ? g.as[0] : -1, b: g.bs.length ? g.bs[0] : -1, as: g.as, bs: g.bs, oa: g.as.length > 1 ? oa : null, ob: g.bs.length > 1 ? ob : null };
+        if (t === 'chg') r.segs = Z.diffText(oa.text, ob.text, tn);
+        res.push(r);
+      }
+      out.regrouped += before - res.filter((r) => r.t !== 'seg').length;
+      out.push(...res);
+    }
+    return out;
+  }
   const BIG_SAME = 0.7, BIG_LABEL = '書き換え（大きく違う）';
   Z.BIG_SAME = BIG_SAME;
   // 書き換えの、旧と新で同じ文字の割合（空白は数えない）

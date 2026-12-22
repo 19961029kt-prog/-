@@ -73,7 +73,7 @@
     const rows = res.rows, n = rows.length;
     // 表示する行：変更の行と、その前後1行
     const show = new Uint8Array(n);
-    rows.forEach((r, k) => { if (r.t !== 'eq' || !only) { show[k] = 1; if (k > 0) show[k - 1] = 1; if (k < n - 1) show[k + 1] = 1; } });
+    rows.forEach((r, k) => { if ((r.t !== 'eq' && r.t !== 'seg') || !only) { show[k] = 1; if (k > 0) show[k - 1] = 1; if (k < n - 1) show[k + 1] = 1; } });
     const out = [];
     let k = 0;
     while (k < n) {
@@ -82,12 +82,14 @@
         out.push(`<tr class="fold" data-fold="${s}-${k}"><td colspan="3">⋯ 変更のない段落 ${k - s} 個（クリックで表示）</td></tr>`);
         continue;
       }
-      const r = rows[k], a = r.a >= 0 ? A[r.a] : null, b = r.b >= 0 ? B[r.b] : null, it = r.item;
-      const cls = r.t === 'eq' ? '' : `x t-${r.t}`;
+      // 段落のかけらをまとめた行（版5.15）は、まとめた文で表示する
+      const r = rows[k], a = r.oa || (r.a >= 0 ? A[r.a] : null), b = r.ob || (r.b >= 0 ? B[r.b] : null), it = r.item;
+      const cls = r.t === 'eq' || r.t === 'seg' ? '' : `x t-${r.t}`;
       const hd = (blk) => (blk && blk.kind === 'h' ? ' hd' : '');
       let o = '', nn = '';
       if (r.t === 'chg') { o = Z.segsHtml(r.segs, 'old'); nn = Z.segsHtml(r.segs, 'new'); }
       else { o = a ? esc(a.text) : ''; nn = b ? esc(b.text) : ''; }
+      if (r.t === 'seg') nn = `<span class="mvn">段落の区切りだけが違います（中身は同じ）</span>${nn}`;
       if (r.t === 'mov') {
         if (a) o = `<span class="mvn">↓ 移動しました（新版の${esc(blkPlace(B[r.moveTo]))}へ）</span>${o}`;
         if (b) nn = `<span class="mvn">↑ 移動してきました（旧版の${esc(blkPlace(A[r.moveFrom]))}から）</span>${nn}`;
@@ -115,7 +117,7 @@
     box.classList.toggle('on', want);
     if (!want) return;
     const A = P.models.a.blocks, B = P.models.b.blocks;
-    const ba = it.a >= 0 ? A[it.a] : null, bb = it.b >= 0 ? B[it.b] : null;
+    const ba = it.oa || (it.a >= 0 ? A[it.a] : null), bb = it.ob || (it.b >= 0 ? B[it.b] : null);
     const token = (P.originToken = (P.originToken || 0) + 1);
     await Promise.all([[ba, P.models.a, 'opgO', 'opo'], [bb, P.models.b, 'opgN', 'opn']].map(async ([blk, model, el, lab]) => {
       const pg = P.el(el);
@@ -166,8 +168,11 @@
       b.blocksRes = Z.pdfBlocks(b.pages, { skipHf: o.skipHf, unit: o.unit === 'line' ? 'line' : 'para' });
       a.blocks = a.blocksRes.blocks; b.blocks = b.blocksRes.blocks;
       await P.progress('段落どうしを合わせています…', 50);
-      const res = Z.compareBlocks(a.blocks, b.blocks, o);
-      if (o.skipHf && (a.blocksRes.hidden || b.blocksRes.hidden)) P.showWarn(`ヘッダー・フッター・ページ番号と思われる行（旧版 ${a.blocksRes.hidden} 行・新版 ${b.blocksRes.hidden} 行）は比べていません。それらも比べたいときは「ヘッダー・フッター・ページ番号を除く」を外してください。`);
+      const res = Z.compareBlocks(a.blocks, b.blocks, { ...o, reseg: true });
+      const warn = [];
+      if (o.skipHf && (a.blocksRes.hidden || b.blocksRes.hidden)) warn.push(`ヘッダー・フッター・ページ番号と思われる行（旧版 ${a.blocksRes.hidden} 行・新版 ${b.blocksRes.hidden} 行）は比べていません。それらも比べたいときは「ヘッダー・フッター・ページ番号を除く」を外してください。`);
+      if (res.regrouped > 0) warn.push(`段落の区切り方だけが違う所や、1つの変更が段落のかけらに分かれた所は、まとめて1件にしています（まとめる前より ${res.regrouped} 件少なくなっています）。`);
+      if (warn.length) P.showWarn(warn.join(' '));
       return res;
     },
     stats, view,

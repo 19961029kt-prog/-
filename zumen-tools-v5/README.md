@@ -60,3 +60,12 @@ DWG の直接読み込みは、本体とは別の試作版で試す：`npm i --n
 版5.9 では、DWG 試作版の読み込み部品を acadrust（MPL-2.0）に替えた：`cargo build --release --target wasm32-unknown-unknown --manifest-path tools/dwg-wasm-rs/Cargo.toml` のあと `DWG=acadrust node tools/build.mjs`（`dist/図面差分チェッカー_v5.9_DWG試作.html`）。
 LibreDWG（GPL-3.0）は比べるための対照の試作版だけ（`DWG=libredwg node tools/build.mjs` → `_DWG試作_LibreDWG対照.html`）。どちらも main・本体には入れない。
 ペーパー空間のダミーも DWG にした（`bench_dwg_paper/`）。ダミーDWG 47組・50か所で、acadrust 版は45か所・誤検出2、LibreDWG 版は38か所・誤検出1（試験環境。本物のDWG・実ブラウザは未確認）。
+
+## 文章のPDFの検証（版5.15）
+
+疑似実文書テスト（版5.12、相棒側）と同じ条件の架空の文書を `python3 tools/mkdocpdf3.py bench_pdftext3` で作る（A4・8ページ、2段組み、罫線の無い表、図、段落の区切りのわな。追加8・削除8・書き換え14、書き換えのうち12件は同じ文字が60〜80%。`VAR=1 FS=10 GAP=4` で別の組）。
+採点は `node test/t-pdftext-bench3.cjs bench_pdftext3 v`（見つけた・見落とし・余計を「分割」「混線」に分ける・合体・60〜80%帯の内訳）。版5.15 の変更：
+
+- 2段組みの段の中の表は、その段の中だけ（隣の段の行を表に巻き込まない）。「(1)」「・」などの記号＋本文だけの行が並ぶ所は、表ではなく箇条書き。記号の無いぶら下げの段落もつなぐ。
+- 表の列の始まりに、行の中の広い隙間も使う。ページの頭から始まる表は前のページの表の列の位置も使う。番号だけの狭い1列目は、ほかの列も続いているときだけ折り返しと見なす。
+- 文章のPDFでは `compareBlocks(..., { reseg: true })`：変更の行が続く所を文字の並びで比べ直し、4文字以上同じ所で旧と新の段落を結んだまとまりを1件にする。違う文字が無いまとまりは「段落の区切りだけの違い」（行の種類 `seg`、数えない）。元の書き換えの組はほどかない。同じ文字の割合の計算式と7割は変えていない。Word などでは使わない（`test/t-regroup.cjs`）。

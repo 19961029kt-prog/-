@@ -159,9 +159,10 @@
       })();
       const left = body.length ? Math.min(...body.map((l) => l.x0)) : 0;
       // 表（版5.10）：区切りが2つ以上ある行が続く所を表と見なし、セルの中の折り返しを列ごとにつなぎ直して、表の1行を1つの段落にする（隣の列の文字が混ざらないように）
-      const tableOf = opt.unit === 'line' ? new Map() : tableCells(body, page, right);
-      // ページの頭の1区切りの行で、前のページの最後の表の行のどれかの列の位置にあるものは、その行の続き（版5.10）
       const lastB = blocks[blocks.length - 1];
+      const prevCols = lastB && lastB.table && lastB.cells && lastB.page === page.no - 1 ? lastB.cells.map((c) => c.x) : null;
+      const tableOf = opt.unit === 'line' ? new Map() : tableCells(body, page, right, prevCols);
+      // ページの頭の1区切りの行で、前のページの最後の表の行のどれかの列の位置にあるものは、その行の続き（版5.10）
       if (opt.unit !== 'line' && lastB && lastB.table && lastB.cells && lastB.page === page.no - 1) {
         let k = 0;
         while (k < body.length && !tableOf.has(body[k]) && body[k].segs.length <= 1 && body[k].x0 > lastB.cells[0].x + body[k].h * 1.5) {
@@ -202,7 +203,8 @@
           const colBreak = l.col && prev.col && l.col !== prev.col;
           const full = isFull(prev, l.text, prev.R || right);                      // 前の行が右端まで詰まっている（次の行の最初のかたまりが入らなかったときも）
           // ぶら下げの字下げ（版5.10）：「(ア)」「1.」などで始まる段落の2行目は、見出しの記号の後ろの位置から始まることがある
-          const hang = !colBreak && cur.lines === 1 && HEAD.test(cur.text) && l.x0 > cur.x0f && l.x0 <= cur.x0f + l.h * 6;
+          // 記号の無いぶら下げ（版5.15）：1行目が右端まで詰まり「。」で終わらず、2行目が1行目より少し（3字まで）右から始まる
+          const hang = !colBreak && cur.lines === 1 && l.x0 > cur.x0f && (HEAD.test(cur.text) ? l.x0 <= cur.x0f + l.h * 6 : l.x0 <= cur.x0f + l.h * 3 && !/[。．.!！?？:：]$/.test(prev.text));
           const sameIndent = colBreak ? l.x0 - l.L <= l.h * 0.5 : Math.abs(l.x0 - cur.x0c) <= l.h * 1.2 || (cur.lines === 1 && l.x0 < cur.x0f && l.x0 >= (l.L ?? left) - 1) || hang;
           // 行末が「。」：字下げの文書で、右端まで詰まっていて、次の行が字下げしていなければ、段落の続き
           const endPunct = /[。．.!！?？:：]$/.test(prev.text) && !(indentDoc && full && /[。．]$/.test(prev.text) && (!indentOf(l, l.L ?? left) || (cur.hang && Math.abs(l.x0 - cur.x0c) <= l.h * 0.5) || hang));
@@ -226,18 +228,28 @@
   };
 
   // 表（版5.10）。戻り値：Map（表の最初の行 → 表の行ごとの段落の並び、'in:行の番号' → 表の中の行）
-  function tableCells(body, page, right) {
+  function tableCells(body, page, right, prevCols) {
     const res = new Map();
     const multi = (l) => l.segs.length >= 2;
     for (let i = 0; i < body.length; i++) {
       if (!multi(body[i])) continue;
       // 区切りが2つ以上の行から始めて、間の1区切りの行（どれかの列の中に収まるもの）も含めて、続くかぎり表とする
       let j = i, cols = [];
-      const addCols = (l) => { for (const g of l.segs) { if (!cols.some((c) => Math.abs(c - g.x0) <= l.h * 1.5)) cols.push(g.x0); } cols.sort((p, q) => p - q); };
+      // ページの頭から始まる表で、前のページの終わりも表なら、その列の位置も候補にする（版5.15：このページに、列が全部そろった行が無いとき）
+      if (prevCols && i <= 4 && body.slice(0, i).every((l) => l.segs.length <= 1)) cols = prevCols.filter((x) => body[i].x1 > x + body[i].h).slice();
+      // 列の始まり：区切りの始まりに加えて、表の行の中で文字の間が広く（文字の高さの 0.6 倍より）開いた所も（版5.15：列の間が狭く、隣の列とつながって1つの区切りになった行で、右の列が見落とされないように）
+      const addCols = (l) => {
+        const xs = l.segs.map((g) => g.x0);
+        if (l.items) l.items.forEach((it, q) => { const pv = l.items[q - 1]; if (q && it.x - (pv.x + pv.w) > l.h * 0.6) xs.push(it.x); });
+        for (const x of xs) { if (!cols.some((c) => Math.abs(c - x) <= l.h * 1.5)) cols.push(x); }
+        cols.sort((p, q) => p - q);
+      };
       addCols(body[i]);
       while (j + 1 < body.length) {
         const n = body[j + 1], pv = body[j], gap = n.y - pv.y;
         if (gap > Math.max(n.h, pv.h) * 3.2) break;
+        // 2段組みの段の中の表は、その段の中だけ（版5.15）：次の行が隣の段（上へ戻る）なら、表はそこまで
+        if (gap <= 0 || (n.col || 0) !== (pv.col || 0)) break;
         if (multi(n)) { addCols(n); j++; continue; }
         // 1区切りの行：列の境目をまたがない（ある列の始まりから次の列の始まりの手前まで）なら表の中
         const ci = cols.findIndex((c, q) => n.x0 >= c - n.h * 1.5 && (q + 1 >= cols.length || n.x1 <= cols[q + 1] + n.h * 0.3));
@@ -247,6 +259,8 @@
       }
       if (cols.length < 2 || j - i < 0) continue;
       const run = body.slice(i, j + 1);
+      // 箇条書き（版5.15）：区切りが2つある行がどれも「(1)」「・」などの記号＋本文なら、表ではなく箇条書き（記号の後ろを空けてあるだけ）
+      if (run.filter(multi).every((l) => l.segs.length === 2 && l.segs[0].text.length <= 6 && HEAD.test(l.segs[0].text) && HEAD.exec(l.segs[0].text)[0].trim().length === l.segs[0].text.trim().length)) { i = j; continue; }
       if (run.filter(multi).length < 2 && run.length < 2) continue;
       // 行（表の横の並び）の切れ目：行の間が広い所、または一番左の列に文字が出た所
       const pitch = Math.min(...run.slice(1).map((l, q) => l.y - run[q].y), run[0].h * 1.6);   // セルの中の行の間
@@ -281,12 +295,14 @@
         prevHas0 = has0;
         const g0 = segs.filter((g) => colOf(g.x0) === 0).pop();
         // 一番左の列のその行が、列の右端まで（あと1字ぶん以内）詰まっていて、「。」で終わっていない
-        prev0Full = !!g0 && cols.length > 1 && g0.x1 >= colR[0] - l.h * 1.6 && !/[。．]$/.test(g0.text);
+        // （版5.15）一番左の列が狭い（4字分より狭い：番号・記号の列）ときは、ほかの列のセルも右端まで詰まって次の行へ続いているときだけ、折り返しと見なす
+        const othersFull = segs.some((g) => { const c = colOf(g.x0); return c > 0 && g.x1 >= colR[c] - l.h * 1.6 && !/[。．]$/.test(g.text); });
+        prev0Full = !!g0 && cols.length > 1 && g0.x1 >= colR[0] - l.h * 1.6 && !/[。．]$/.test(g0.text) && (colR[0] - cols[0] >= l.h * 4 || othersFull);
         row.full0 = prev0Full;   // 表の行の最後の行の一番左の列が詰まっている＝次のページへ続くかもしれない
       });
       // 表の1行を1つの段落にする（rowBlock）。最初の行に一番左の列の文字が無いときは、前のページから続く行（cont）
       const cells = rows.map((r, q) => { const b = rowBlock([...r.keys()].sort((p, w) => p - w).map((c) => ({ x: cols[c], ...r.get(c) })), page.no); if (!q && !r.has(0)) b.cont = true; b.full0 = r.full0; return b; });
-      res.set(run[0], cells);
+      res.set(body[i], cells);
       for (let q = i + 1; q <= j; q++) res.set('in:' + q, true);
       i = j;
     }
