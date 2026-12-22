@@ -23,4 +23,11 @@ const r0 = run([P1, P2], [Q, P2], false); r = run([P1, P2], [Q, P2]);
 ok(r.items.length === r0.items.length && r.items.map((x) => x.label).join() === r0.items.map((x) => x.label).join(), `大きく違う書き換えの数え方は同じ（${r.items.map((x) => x.label).join('、')}）`);
 // 7) reseg を付けない（Word など）ときは、今までと同じ
 r = run([P1 + P2, P3], [P1, P2, P3], false); ok(r.items.length === 2, 'Word などでは今までどおり（区切りの違いも出す）');
+// 8) （版5.16）よくある言い回しが少し重なるだけの、別の段落の削除は、隣の書き換えとまとめない
+const D = '保守担当者は、記録装置の状態を確かめてから予備の電源を月に一度試験する。';
+r = run([P1, P2, D, P3], [P1, P2x, P3]); ok(r.items.length === 2 && r.items.some((x) => x.t === 'del'), `書き換えと、言い回しの似た別の段落の削除は2件（${r.items.map((x) => x.label).join('、')}）`);
+// 9) （版5.16）移動と、まとめで行の数が変わる所が同じ文書にあっても止まらない（版5.15では止まることがあった）
+const M = '巡回担当は、月に一度、架空の配線盤の表示を見ながら記録装置を確かめる。';
+let err = null; try { r = run(['Q0。', P1 + P2, 'Q9。', M], [M, 'Q0。', P1, P2, 'Q9。']); } catch (e) { err = e; }
+ok(!err && r.items.length === 1 && r.items[0].t === 'mov', `移動とまとめが同じ文書にあっても止まらない（${err ? err.message : r.items.map((x) => x.label).join('、')}）`);
 console.log(ng ? `NG ${ng}` : 'all ok'); process.exit(ng ? 1 : 0);

@@ -50,7 +50,9 @@
     const xs0 = Math.min(...lines.map((l) => l.x0)), xs1 = Math.max(...lines.map((l) => l.x1)), W = xs1 - xs0;
     if (W < page.w * 0.4) return lines;
     // 段の候補の行：区切りがどれも本文の幅の 60% より狭い行
-    const cand = lines.filter((l) => l.segs.length && l.segs.every((g) => g.x1 - g.x0 < W * 0.6));
+    // ページの上下の端（高さの 6% 以内）の行（ヘッダー・フッター・ページ番号）は、段の間を探すときに使わない（版5.16：真ん中のページ番号が段の間をふさがないように）
+    const edge = (l) => l.y < page.h * 0.06 || l.top > page.h * 0.94;
+    const cand = lines.filter((l) => !edge(l) && l.segs.length && l.segs.every((g) => g.x1 - g.x0 < W * 0.6));
     if (cand.length < 6) return lines;
     // 真ん中（本文の幅の 30〜70%）で、候補の行の区切りがどれもまたがない、いちばん広い隙間
     const lo = xs0 + W * 0.3, hi = xs0 + W * 0.7, step = 0.5;
@@ -77,11 +79,35 @@
       const ok = Ls.length >= 3 && Rs.length >= 3 && isColumns(Ls, Rs, gx);
       if (!ok) { out.push(...reg); reg = []; return; }
       const cl = (a) => { const x0 = Math.min(...a.map((l) => l.x0)); const xs = a.filter((l) => l.text.length >= 6).map((l) => l.x1).sort((p, q) => p - q); const x1 = xs.length ? xs[Math.floor((xs.length - 1) * 0.9)] : Math.max(...a.map((l) => l.x1)); a.forEach((l) => { l.L = x0; l.R = x1; }); };
-      cl(Ls); cl(Rs); Ls.forEach((l) => (l.col = 1)); Rs.forEach((l) => (l.col = 2));
-      out.push(...Ls, ...Rs); reg = [];
+      // 段ごとに、文字を行にまとめ直す（版5.16：隣の段の行と高さが近いために、隣の段の行にまとめられていた文字を、自分の段の行に戻す。段の中の小さな表のセルの高さのずれも、ここでそろう）
+      const page0 = reg[0].page, its = reg.flatMap((l) => l.items);
+      const L2 = groupLines(its.filter((it) => it.x + it.w / 2 < gx), page0, { side: 'L' }), R2 = groupLines(its.filter((it) => it.x + it.w / 2 >= gx), page0, { side: 'R' });
+      cl(L2); cl(R2); L2.forEach((l) => (l.col = 1)); R2.forEach((l) => (l.col = 2));
+      out.push(...L2, ...R2); reg = [];
     };
-    for (const l of lines) { if (crosses(l)) { flush(); out.push(l); } else reg.push(l); }
+    // 端の行は分けない（分けると、ヘッダーとして除けなくなる）
+    for (const l of lines) { if (crosses(l) || edge(l)) { flush(); out.push(l); } else reg.push(l); }
     flush();
+    return out;
+  }
+  // 表のセルの縦の位置のずれ（版5.16）：となり合う2行の高さの差が文字の高さの 0.8 倍より小さく、左右に重ならず、片方が短い（10字まで、表の見出しの列など）なら、1行にまとめる。
+  // 1列目を縦の真ん中にそろえた表で、1列目の文字が、ほかの列の行と行の間の高さに出るときのため
+  function mergeOffset(lines) {
+    const out = [];
+    for (let k = 0; k < lines.length; k++) {
+      const l = lines[k], n = lines[k + 1];
+      if (n && (l.col || 0) === (n.col || 0) && l.page === n.page) {
+        const dy = n.y - l.y, h = Math.max(l.h, n.h);
+        const apart = n.x1 < l.x0 - h * 0.5 || n.x0 > l.x1 + h * 0.5;
+        const short = (x) => x.text.replace(/\s/g, '').length <= 10;
+        if (dy > 0 && dy < h * 0.8 && apart && (short(l) || short(n))) {
+          const m = finishLine({ y: l.y, h, items: [...l.items, ...n.items], side: l.side }, l.page);
+          if (l.col) { m.col = l.col; m.L = l.L; m.R = l.R; }
+          out.push(m); k++; continue;
+        }
+      }
+      out.push(l);
+    }
     return out;
   }
   // 段か表か：片側に列の始まりが2つ以上ある、または段落（行の間が開く所）の始まりが左右でそろうなら表
@@ -90,40 +116,51 @@
     const starts = (a) => { const x0 = Math.min(...a.map((l) => l.x0)); return a.filter((l) => l.x0 > x0 + h * 3).length / a.length; };
     if (starts(Ls) > 0.25 || starts(Rs) > 0.25) return false;   // 字下げ（1〜2字）より右から始まる行が多い＝列が2つ以上
     const multi = (a) => a.filter((l) => l.segs.length >= 2).length / a.length;
-    if (multi(Ls) > 0.15 || multi(Rs) > 0.15) return false;   // 見出しなど、たまに隙間のある行はかまわない
-    // 左の段は、多くの行が段の間の近くまで詰まっている
-    const fillL = Ls.filter((l) => l.x1 >= gx - h * 3).length / Ls.length;
+    // 段の中の小さな表（版5.16）：区切りが2つ以上の行が、続いた1〜2か所のかたまり（2行以上）で、ほかに1区切りの本文の行が3行以上あれば、段の中の表と見なす
+    //   （セルの中で折り返した1区切りの行が2行まではさまっていても、同じかたまりとする。かたまりは3か所まで）
+    const tableInCol = (a) => {
+      const ks = a.map((l, k) => (l.segs.length >= 2 ? k : -1)).filter((k) => k >= 0); if (!ks.length) return false;
+      const runs = [[ks[0]]];
+      for (let q = 1; q < ks.length; q++) { if (ks[q] - ks[q - 1] <= 3) runs[runs.length - 1].push(ks[q]); else runs.push([ks[q]]); }
+      const inTable = new Set(runs.flatMap((r) => { const o = []; for (let k = r[0]; k <= r[r.length - 1]; k++) o.push(k); return o; }));
+      return runs.length <= 3 && runs.every((r) => r.length >= 2) && a.filter((l, k) => !inTable.has(k)).length >= 3;
+    };
+    const okSide = (a) => multi(a) <= 0.15 || tableInCol(a);
+    if (!okSide(Ls) || !okSide(Rs)) return false;   // 見出しなど、たまに隙間のある行はかまわない
+    // 左の段は、多くの行（表の行を除く）が段の間の近くまで詰まっている
+    const prose = Ls.filter((l) => l.segs.length <= 1);
+    const fillL = prose.filter((l) => l.x1 >= gx - h * 3).length / Math.max(1, prose.length);
     if (fillL < 0.5) return false;
     // 段落（表ならセル）の始まり：最初の行、前の行が右端より手前で終わっている行、行の間が開いた行、全角の空白で始まる行
     const p90 = (a) => { const xs = a.map((l) => l.x1).sort((p, q) => p - q); return xs[Math.floor((xs.length - 1) * 0.9)]; };
     const pstart = (a) => { const r = p90(a); return a.filter((l, k) => !k || a[k - 1].x1 < r - h * 2.5 || l.y - a[k - 1].y > h * 1.9 || /^[\u3000]/.test(l.text)).map((l) => l.y); };
     const sl = pstart(Ls), sr = pstart(Rs);
     // 表の行は、左右のセルが同じ高さから始まる（版5.11）
-    if (sr.length >= 2 && sl.length >= 2) { const al = sr.filter((y) => sl.some((v) => Math.abs(v - y) <= h * 0.3)).length; if (al / sr.length >= 0.6) return false; }
+    if (sr.length >= 2 && sl.length >= 2) { const al = sr.filter((y) => sl.some((v) => Math.abs(v - y) <= h * 0.3)).length; if (al / sr.length >= 0.8) return false; }   // （版5.16：0.6→0.8。段の中に表のある2段組みで、段落の始まりがたまたま6割そろって表と見なされたため）
     return true;
   }
   // pages: [{ no, w, h, items: [{ str, x, y(基線, 上から), w, h(文字の高さ) }] }]
-  Z.pdfLines = (page) => {
-    const its = page.items.filter((it) => it.str && it.str.trim() !== '' && it.h > 0);
-    its.sort((p, q) => p.y - q.y || p.x - q.x);
+  // 文字を行にまとめる：基線が近い（文字の高さの半分以内）既存の行に入れる
+  function groupLines(items, pageNo, extra) {
+    const its = items.slice().sort((p, q) => p.y - q.y || p.x - q.x);
     const lines = [];
     for (const it of its) {
-      // 基線が近い（文字の高さの半分以内）既存の行に入れる
       let L = null;
       for (let k = lines.length - 1; k >= 0 && k >= lines.length - 4; k--) {
         const l = lines[k]; if (Math.abs(l.y - it.y) <= Math.max(l.h, it.h) * 0.5) { L = l; break; }
       }
-      if (!L) { L = { y: it.y, h: it.h, items: [] }; lines.push(L); }
+      if (!L) { L = { y: it.y, h: it.h, items: [], ...(extra || {}) }; lines.push(L); }
       L.items.push(it); L.h = Math.max(L.h, it.h);
     }
-    for (const l of lines) finishLine(l, page.no);
+    for (const l of lines) finishLine(l, pageNo);
     return lines;
-  };
+  }
+  Z.pdfLines = (page) => groupLines(page.items.filter((it) => it.str && it.str.trim() !== '' && it.h > 0), page.no);
 
   // 段落にまとめる。opt.unit === 'line' なら行のまま
   Z.pdfBlocks = (pages, opt) => {
     opt = opt || {};
-    const all = pages.map((p) => (opt.unit === 'line' ? Z.pdfLines(p) : columnize(Z.pdfLines(p), p)));
+    const all = pages.map((p) => (opt.unit === 'line' ? Z.pdfLines(p) : mergeOffset(columnize(Z.pdfLines(p), p))));
     // ヘッダー・フッター：ページの最初と最後の2行で、半分以上のページに（数字を除いて）同じ文字で出るもの
     const skip = new Set();
     if (opt.skipHf !== false && pages.length >= 2) {
@@ -251,10 +288,18 @@
         // 2段組みの段の中の表は、その段の中だけ（版5.15）：次の行が隣の段（上へ戻る）なら、表はそこまで
         if (gap <= 0 || (n.col || 0) !== (pv.col || 0)) break;
         if (multi(n)) { addCols(n); j++; continue; }
+        // 列の間が狭くて1つの区切りになった行でも、文字のかたまりが今までの列の始まり2つ以上から始まるなら、表の行（版5.16）
+        if (n.items && cols.length >= 2) {
+          const starts = new Set(); let pvI = null;
+          for (const it of n.items) { const c = cols.findIndex((x) => Math.abs(x - it.x) <= n.h * 0.6); if (c >= 0 && (!pvI || it.x - (pvI.x + pvI.w) > n.h * 0.15 || c === 0)) starts.add(c); pvI = it; }
+          if (starts.size >= 2 && Math.abs(n.x0 - cols[[...starts].sort((p, q) => p - q)[0]]) <= n.h * 0.6) { j++; continue; }
+        }
         // 1区切りの行：列の境目をまたがない（ある列の始まりから次の列の始まりの手前まで）なら表の中
         const ci = cols.findIndex((c, q) => n.x0 >= c - n.h * 1.5 && (q + 1 >= cols.length || n.x1 <= cols[q + 1] + n.h * 0.3));
         const nextMulti = body.slice(j + 2, j + 5).some(multi);
         if (ci >= 0 && (ci > 0 || nextMulti)) { j++; continue; }
+        // 今までの列より左にある短い文字（縦の真ん中にそろえた番号など、4字まで）で、後ろにも表の行が続くなら、新しい列の始まり（版5.16）
+        if (n.x1 <= cols[0] + n.h * 0.3 && n.text.length <= 4 && nextMulti && (n.col || 0) === (pv.col || 0)) { addCols(n); j++; continue; }
         break;
       }
       if (cols.length < 2 || j - i < 0) continue;
@@ -263,7 +308,8 @@
       if (run.filter(multi).every((l) => l.segs.length === 2 && l.segs[0].text.length <= 6 && HEAD.test(l.segs[0].text) && HEAD.exec(l.segs[0].text)[0].trim().length === l.segs[0].text.trim().length)) { i = j; continue; }
       if (run.filter(multi).length < 2 && run.length < 2) continue;
       // 行（表の横の並び）の切れ目：行の間が広い所、または一番左の列に文字が出た所
-      const pitch = Math.min(...run.slice(1).map((l, q) => l.y - run[q].y), run[0].h * 1.6);   // セルの中の行の間
+      // セルの中の行の間（版5.16：文字の高さの 0.8 倍より狭い間は、セルの縦の位置のずれなので数えない）
+      const pitch = Math.min(...run.slice(1).map((l, q) => l.y - run[q].y).filter((g) => g >= run[0].h * 0.8), run[0].h * 1.6);
       const colOf = (x) => { let c = 0; for (let q = 0; q < cols.length; q++) if (x >= cols[q] - run[0].h * 0.8) c = q; return c; };
       const rows = []; let row = null, prevHas0 = true, prev0Full = false;
       // 列の間が狭くて1つの区切りになった行も、文字のかたまりの位置で列に分ける（版5.11）
@@ -278,13 +324,39 @@
         return out.map((g) => ({ ...g, text: g.text.trim() })).filter((g) => g.text);
       };
       const colR = cols.map((_, c) => Math.max(...run.flatMap((l) => bySegCol(l).filter((g) => g.c === c).map((g) => g.x1)), -Infinity));
+      const segsOf = (l) => (l.items && l.items.length ? bySegCol(l) : [{ text: l.text, x0: l.x0, x1: l.x1 }]);
+      const SG = run.map(segsOf), others = (sg) => new Set(sg.map((g) => colOf(g.x0)).filter((c) => c > 0)).size, only0 = (sg) => sg.length && sg.every((g) => colOf(g.x0) === 0);
+      // 1列目を縦の真ん中にそろえた表（版5.16）：1列目（番号など）だけの行が、ほかの列の行の少し下（1行より狭い）にはさまって出る。
+      // そういう表では、1列目以外の列が2つ以上そろって始まる行を表の行の始まりとし、1列目だけの行はその行に入れる
+      const c0lines = SG.filter((sg) => sg.some((g) => colOf(g.x0) === 0)).length;
+      const midOnly = SG.filter((sg, q) => q && only0(sg) && run[q].y - run[q - 1].y < run[q].h * 0.95 && others(SG[q - 1]) >= 1).length;
+      //   ほかの列が2つ以上そろって始まるのに1列目の文字が無い行が多い表も、同じ扱い（1列目の文字が、行の途中の高さに出る）
+      const starts2 = SG.filter((sg) => others(sg) >= 2), no0 = starts2.filter((sg) => !sg.some((g) => colOf(g.x0) === 0)).length;
+      const c0low = SG.filter((sg) => sg.some((g) => colOf(g.x0) === 0) && others(sg) <= 1).length;   // 1列目の文字が、ほかの列のそろった始まりと別の行に出た数
+      const midMode = cols.length >= 3 && ((midOnly >= Math.min(2, c0lines) && midOnly >= 1 && midOnly >= c0lines * 0.5) || (no0 >= 2 && no0 >= starts2.length * 0.3 && c0low >= c0lines * 0.3));
+      // 1列目の文字が、ほかの列のそろった始まりと別の行に出ることがある表（縦の真ん中そろえなど）
+      const midish = c0low >= 1 && SG.some((sg) => others(sg) >= 2 && !sg.some((g) => colOf(g.x0) === 0));
+      let prevOthersFull = false; const lastSeg = new Map();
+      const fullSeg = (g, c, h) => g.x1 >= colR[c] - h * 1.6 && !/[。．]$/.test(g.text);
       run.forEach((l, q) => {
-        const segs = l.items && l.items.length ? bySegCol(l) : [{ text: l.text, x0: l.x0, x1: l.x1 }];
+        const segs = SG[q];
         const has0 = segs.some((g) => colOf(g.x0) === 0);
         const gap = q ? l.y - run[q - 1].y : 0;
         // 一番左の列（条の番号など）に文字が出たら新しい行。ただし前の行の一番左の列が列の右端まで詰まっていれば、そのセルの中の折り返し（版5.11）
-        const wrap0 = has0 && prevHas0 && prev0Full && gap <= pitch * 1.25;
-        if (!row || gap > pitch * 1.25 || (has0 && !wrap0)) { row = new Map(); rows.push(row); }
+        // （版5.16）折り返しと見なすのは、この行に一番左の列の文字しか無いか、前の行でほかの列も右端まで詰まって続いているときだけ（1行に収まる短いセルの表で、行がつながらないように）
+        //   さらに、この行のほかの列の文字は、どれも前の行の同じ列の続き（前の行のその列が右端まで詰まっている）であること（版5.16）
+        const edgeC = (c) => (c + 1 < cols.length ? cols[c + 1] - l.h * 0.5 : colR[c]);
+        const contAll = segs.filter((g) => colOf(g.x0) > 0).every((g) => { const c = colOf(g.x0), pg = lastSeg.get(c); if (!pg) return false; if (c + 1 === cols.length && colR[c] - cols[c] < l.h * 8) return true; return pg.x1 >= edgeC(c) - l.h * 1.6 || pg.x1 + leadW(g.text, l.h) >= edgeC(c) - l.h * 0.6; });   // 次の行の最初のかたまりが入らなかった（「加）」のように括弧で分けられないものも）
+        const wrap0 = has0 && prevHas0 && prev0Full && gap <= pitch * 1.25 && (only0(segs) || (prevOthersFull && contAll));
+        // （真ん中にそろえた表）前の行で右端まで詰まっていた列に続きの文字があれば、そのセルの折り返し（新しい行ではない）
+        //   （6字分より狭い列は、短い値がいつも右端まで届くので数えない）
+        //   （広い列がどれも前の行の続きのときだけ。版5.16）
+        const wide = segs.filter((g) => { const c = colOf(g.x0); return c > 0 && colR[c] - cols[c] >= l.h * 6; });
+        const cont = wide.length > 0 && wide.every((g) => { const c = colOf(g.x0); const pg = lastSeg.get(c); return pg && fullSeg(pg, c, l.h); });
+        if (midMode) { if (!row || (others(segs) >= 2 && !cont && !(only0(SG[q - 1] || []) && row.size === 1)) || gap > pitch * 1.6) { row = new Map(); rows.push(row); lastSeg.clear(); } }
+        // （版5.16）今の行にまだ1列目の文字が無く、この行のほかの列が前の行の続き（または1つだけ）なら、この1列目の文字は今の行のもの（縦の真ん中にそろえた番号が、行の途中に出たとき）
+        //   ほかの列が2つ以上、前の行の続きでなく始まる行も、新しい行（1列目の文字が行の途中の高さに出る表で、行の始まりに1列目の文字が無いとき）
+        else if (!row || gap > pitch * 1.25 || (has0 && !wrap0 && !(row.size && !row.has(0) && (others(segs) <= 1 || cont))) || (midish && !has0 && cols.length >= 3 && others(segs) >= 2 && !cont && row.has(0))) { row = new Map(); rows.push(row); lastSeg.clear(); }
         for (const g of segs) {
           const c = colOf(g.x0); let cell = row.get(c);
           if (!cell) row.set(c, cell = { text: '', page: page.no, boxes: [], parts: [], table: true });
@@ -293,10 +365,14 @@
           cell.text += sep + g.text; cell.boxes.push(box); cell.parts.push({ t: sep + g.text, box });
         }
         prevHas0 = has0;
+        for (const g of segs) lastSeg.set(colOf(g.x0), g);
         const g0 = segs.filter((g) => colOf(g.x0) === 0).pop();
         // 一番左の列のその行が、列の右端まで（あと1字ぶん以内）詰まっていて、「。」で終わっていない
         // （版5.15）一番左の列が狭い（4字分より狭い：番号・記号の列）ときは、ほかの列のセルも右端まで詰まって次の行へ続いているときだけ、折り返しと見なす
-        const othersFull = segs.some((g) => { const c = colOf(g.x0); return c > 0 && g.x1 >= colR[c] - l.h * 1.6 && !/[。．]$/.test(g.text); });
+        // （版5.16）ほかの列の右端は、次の列の始まりの手前。最後の列は右端が分からない（いちばん長い値がいつも右端に届く）ので、8字分より広いときだけ、文字の右端の最大で見る
+        const edgeOf = (c) => (c + 1 < cols.length ? cols[c + 1] - l.h * 0.5 : colR[c]);
+        const othersFull = segs.some((g) => { const c = colOf(g.x0); if (c === 0 || (c + 1 === cols.length && colR[c] - cols[c] < l.h * 8)) return false; return g.x1 >= edgeOf(c) - l.h * 1.6 && !/[。．]$/.test(g.text); });
+        prevOthersFull = othersFull;
         prev0Full = !!g0 && cols.length > 1 && g0.x1 >= colR[0] - l.h * 1.6 && !/[。．]$/.test(g0.text) && (colR[0] - cols[0] >= l.h * 4 || othersFull);
         row.full0 = prev0Full;   // 表の行の最後の行の一番左の列が詰まっている＝次のページへ続くかもしれない
       });

@@ -16,7 +16,13 @@
     let rows = Z.diffBlocks(a, b, { moves: opt.moves !== false });
     // 段落の区切りの違いをまとめる（版5.15、文章のPDFだけ）：1つの変更が段落のかけらに割れたもの（分割）と、
     // 中身の同じ文章が段落の区切りの違いだけで変わったように見えたもの（区切りだけの違い）を、文字の並びで見直す
-    if (opt.reseg && opt.ws) rows = regroup(rows, A, B, tn);
+    if (opt.reseg && opt.ws) {
+      // 移動の組（pairRow）は行の番号で持っているので、まとめて行の番号が変わったら付け直す（版5.16：版5.15では、移動とまとめが同じ文書にあると止まることがあった）
+      rows.forEach((r) => { if (r.pairRow != null) r.pairObj = rows[r.pairRow]; });
+      rows = regroup(rows, A, B, tn);
+      const idx = new Map(rows.map((r, k) => [r, k]));
+      rows.forEach((r) => { if (r.pairObj) { r.pairRow = idx.get(r.pairObj); delete r.pairObj; } });
+    }
     const items = [];
     rows.forEach((r, k) => {
       if (r.t === 'eq' || r.t === 'seg') return;
@@ -40,7 +46,7 @@
     return { rows, items, nA: A.length, nB: B.length, regrouped: rows.regrouped || 0 };
   };
   // 変更の行が続く所（変わっていない段落・移動にはさまれた所）ごとに、旧と新の文字を並べて比べ直す（版5.15）
-  //   4文字以上続けて同じ所で、旧の段落と新の段落を結び、結ばれた段落のまとまりを1件とする。
+  //   4文字以上続けて同じ所で、旧の段落と新の段落を結び（どちらかの段落の文字の半分以上が同じときだけ。版5.16）、結ばれた段落のまとまりを1件とする。
   //   まとまりの中に違う文字が無ければ「区切りだけの違い」（変更として数えない）。
   //   同じ文字が4文字に満たない所では結ばない（「は」「、」だけが同じ、別々の段落をまとめないため）
   const LINK = 4;
@@ -64,20 +70,28 @@
       // 元の組（書き換え）はほどかない：まとめるだけで、分けることはしない
       run.forEach((r) => { if (r.t === 'chg') { const x = f('a' + r.a), y = f('b' + r.b); if (x !== y) par.set(x, y); } });
       const changed = new Set();
+      // 旧の段落と新の段落の組ごとに、4文字以上続けて同じ所の文字数を数える
+      const shared = new Map(), lenOf = new Map();
+      TA.blk.forEach((i) => lenOf.set('a' + i, (lenOf.get('a' + i) || 0) + 1)); TB.blk.forEach((j) => lenOf.set('b' + j, (lenOf.get('b' + j) || 0) + 1));
       let q = 0;
       while (q < ops.length) {
         if (ops[q][0] === 'e') {
           let w = q; while (w < ops.length && ops[w][0] === 'e') w++;
-          // 同じ所を、旧の段落と新の段落の組が変わらない区間に分け、4文字以上の区間だけで結ぶ（段落の境目で、1文字だけ隣の段落の文字と重なったものでは結ばない）
+          // 同じ所を、旧の段落と新の段落の組が変わらない区間に分け、4文字以上の区間だけを数える（段落の境目で、1文字だけ隣の段落の文字と重なったものは数えない）
           for (let z = q; z < w;) {
             let y = z; const pa = TA.blk[ops[z][1]], pb = TB.blk[ops[z][2]];
             while (y < w && TA.blk[ops[y][1]] === pa && TB.blk[ops[y][2]] === pb) y++;
-            if (y - z >= LINK) { const x1 = f('a' + pa), y1 = f('b' + pb); if (x1 !== y1) par.set(x1, y1); }
+            if (y - z >= LINK) { const k2 = pa + ',' + pb; shared.set(k2, (shared.get(k2) || 0) + (y - z)); }
             z = y;
           }
           q = w; continue;
         }
         const o = ops[q]; if (o[0] === 'd') changed.add('a' + TA.blk[o[1]]); else changed.add('b' + TB.blk[o[2]]); q++;
+      }
+      // 結ぶのは、どちらかの段落の文字の半分以上が、もう片方の段落と同じときだけ（版5.16：よくある言い回しが少し重なっただけの、別の段落の削除・追加をまとめないため）
+      for (const [k2, n] of shared) {
+        const [pa, pb] = k2.split(',');
+        if (n >= lenOf.get('a' + pa) * 0.5 || n >= lenOf.get('b' + pb) * 0.5) { const x1 = f('a' + pa), y1 = f('b' + pb); if (x1 !== y1) par.set(x1, y1); }
       }
       // 段落の文字がすべて空白などで、文字の並びに出てこない段落は、それだけで変更
       oi.forEach((i) => { if (!TA.blk.includes(i)) changed.add('a' + i); }); ni.forEach((j) => { if (!TB.blk.includes(j)) changed.add('b' + j); });
