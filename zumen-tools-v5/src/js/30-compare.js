@@ -395,21 +395,25 @@
   // 版5.24：スライドのPDFの組み合わせ。先に「まず同じスライド」と言える組（文字が全部同じ、または似ている度合いが0.8以上でお互いにいちばん似ている）を、順番を見ずに決める（目印）。
   //   目印のうち、旧と新で順番どおりに並ぶいちばん長い列を背骨にし、外れた目印は「順番の入れ替え」。背骨の目印のあいだにある残りのスライドだけを、今までどおり順番どおりに似たものどうしで組にする。
   //   追加と入れ替えが重なっても、目印が先に決まるので、違うスライドどうしを組にしない
-  Z.matchSlidesAnchored = (nA, nB, sim, thr, keyA, keyB) => {
+  //   版5.25：文字が同じスライドが資料の中に2枚以上ある（絵だけのスライドで、残る文字がフッターだけ、など）ときは、文字では見分けられないので、そのスライドどうしは見た目（vis）だけで比べる
+  Z.matchSlidesAnchored = (nA, nB, sim, thr, keyA, keyB, vis, titleA, titleB) => {
     thr = thr == null ? 0.3 : thr;
     if (!nA || !nB) return Z.matchSlides(nA, nB, sim, thr);
-    const S = Array.from({ length: nA }, (_, i) => Array.from({ length: nB }, (_, j) => sim(i, j)));
+    const cA = new Map(), cB = new Map(); keyA.forEach((k) => cA.set(k, (cA.get(k) || 0) + 1)); keyB.forEach((k) => cB.set(k, (cB.get(k) || 0) + 1));
+    const shared = (i, j) => keyA[i] === keyB[j] && ((cA.get(keyA[i]) || 0) > 1 || (cB.get(keyB[j]) || 0) > 1);
+    const S = Array.from({ length: nA }, (_, i) => Array.from({ length: nB }, (_, j) => (vis && shared(i, j) ? vis(i, j) : sim(i, j))));
     const mA = new Int32Array(nA).fill(-1), mB = new Int32Array(nB).fill(-1);
-    // 1) 文字が全部同じスライド（同じ文字が複数なら上から順に）
-    const byKey = new Map(); for (let i = 0; i < nA; i++) if (keyA[i]) { const l = byKey.get(keyA[i]); if (l) l.push(i); else byKey.set(keyA[i], [i]); }
+    // 1) 文字が全部同じスライド（その文字のスライドが旧にも新にも1枚だけのとき。2枚以上あるときは 2) で見た目も見る）
+    const byKey = new Map(); for (let i = 0; i < nA; i++) if (keyA[i] && (vis ? cA.get(keyA[i]) === 1 && cB.get(keyA[i]) === 1 : true)) { const l = byKey.get(keyA[i]); if (l) l.push(i); else byKey.set(keyA[i], [i]); }
     for (let j = 0; j < nB; j++) { const l = keyB[j] && byKey.get(keyB[j]); if (l && l.length) { const i = l.shift(); mA[i] = j; mB[j] = i; } }
     // 2) よく似ていて、お互いにいちばん似ている組
     const cand = []; for (let i = 0; i < nA; i++) if (mA[i] < 0) for (let j = 0; j < nB; j++) if (mB[j] < 0 && S[i][j] >= 0.8) cand.push([S[i][j], i, j]);
     cand.sort((p, q) => q[0] - p[0]);
     for (const [v, i, j] of cand) {
       if (mA[i] >= 0 || mB[j] >= 0) continue;
-      let best = true; for (let k = 0; k < nB && best; k++) if (k !== j && mB[k] < 0 && S[i][k] > v) best = false;
-      for (let k = 0; k < nA && best; k++) if (k !== i && mA[k] < 0 && S[k][j] > v) best = false;
+      // 版5.25：組になったスライドも含めた全部の中で、2番目より0.02以上似ているときだけ（同じひな形のスライドばかりの資料で、別のスライドを目印にしない）
+      let best = true; for (let k = 0; k < nB && best; k++) if (k !== j && S[i][k] > v - (vis ? 0.02 : 0) && (vis || mB[k] < 0)) best = false;
+      for (let k = 0; k < nA && best; k++) if (k !== i && S[k][j] > v - (vis ? 0.02 : 0) && (vis || mA[k] < 0)) best = false;
       if (best) { mA[i] = j; mB[j] = i; }
     }
     // 3) 背骨：目印を旧の順に並べ、新の番号が増えていくいちばん長い列
@@ -425,17 +429,23 @@
     const pairs = [], movedPairs = [];
     anc.forEach((p, x) => (bone.has(x) ? pairs : movedPairs).push(p));
     const usedA = new Set(anc.map((p) => p[0])), usedB = new Set(anc.map((p) => p[1]));
-    // 4) 背骨のあいだの残りを、順番どおりに似たものどうしで
+    // 4) 背骨のあいだの残りを、順番どおりに似たものどうしで。版5.25：ただし、お互いが（組になったスライドも含めた全部の中で）いちばん似ている組だけ。
+    //    同じ位置で1枚消して別の1枚を足したとき、同じひな形どうしの似ている度合いだけで「書き換え」と組にしないため
+    //    組にしてよいのは、a) 見出し（1行目）が同じ（中身を全部書き直しても同じスライド）、b) どちらも文字では見分けられないスライド（絵だけ、など。位置で組む）、
+    //    c) お互いが全部の中でいちばん似ていて、2番目より0.02以上似ている（同じひな形のスライドばかりで、どれとも同じくらい似ているときは組にしない）
+    const rowMax = S.map((r) => Math.max(...r)), colMax = Array.from({ length: nB }, (_, j) => Math.max(...S.map((r) => r[j])));
+    const second = (vals, k) => Math.max(-1, ...vals.filter((_, x) => x !== k));
+    const mutual = (i, j) => S[i][j] >= rowMax[i] && S[i][j] >= colMax[j] && S[i][j] - second(S[i], j) >= 0.02 && S[i][j] - second(S.map((r) => r[j]), i) >= 0.02;
+    const gapOk = (i, j) => (titleA && titleA[i] && titleA[i] === titleB[j]) || shared(i, j) || mutual(i, j);
     const pts = [[-1, -1], ...pairs, [nA, nB]];
     for (let k = 0; k + 1 < pts.length; k++) {
       const ia = [], jb = [];
       for (let i = pts[k][0] + 1; i < pts[k + 1][0]; i++) if (!usedA.has(i)) ia.push(i);
       for (let j = pts[k][1] + 1; j < pts[k + 1][1]; j++) if (!usedB.has(j)) jb.push(j);
-      for (const [x, y] of Z.alignBySim(ia.length, jb.length, (x, y) => S[ia[x]][jb[y]], thr)) { pairs.push([ia[x], jb[y]]); usedA.add(ia[x]); usedB.add(jb[y]); }
+      for (const [x, y] of Z.alignBySim(ia.length, jb.length, (x, y) => (vis && !gapOk(ia[x], jb[y]) ? 0 : S[ia[x]][jb[y]]), thr)) { pairs.push([ia[x], jb[y]]); usedA.add(ia[x]); usedB.add(jb[y]); }
     }
     // 5) 残りは、別の場所にとても似たスライドがあれば入れ替え。ただし、お互いが（組になったスライドも含めた全部の中で）いちばん似ているときだけ。
     //    同じひな形のスライドが並ぶ資料で、消したスライドと足したスライドを「入れ替え」と取り違えないため
-    const rowMax = S.map((r) => Math.max(...r)), colMax = Array.from({ length: nB }, (_, j) => Math.max(...S.map((r) => r[j])));
     for (let i = 0; i < nA; i++) {
       if (usedA.has(i)) continue;
       let best = -1, bs = 0.6;

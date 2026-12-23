@@ -138,7 +138,7 @@
         if (ka[i] === kb[j]) return 0.7 + 0.3 * iv;
         return 0.7 * Z.simGrams(ga[i], gb[j], ka[i].length, kb[j].length) + 0.3 * iv;
       };
-      const pairs = Z.matchSlidesAnchored(a.pages.length, b.pages.length, sim, 0.35, ka, kb);
+      const pairs = Z.matchSlidesAnchored(a.pages.length, b.pages.length, sim, 0.35, ka, kb, (i, j) => Z.vecSim(a.vecs[i], b.vecs[j]), a.pages.map((p) => norm(p.lines[0] || '')), b.pages.map((p) => norm(p.lines[0] || '')));
       // 3) 組ごとに文字と見た目を比べる
       const items = [];
       const slides = []; let omittedNum = 0;
