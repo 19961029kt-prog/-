@@ -64,6 +64,46 @@
     }
     return { u: u / n, fa: ca / n, fb: cb / n, same: u ? same / u : 1, free: free / n };
   };
+  // 版5.36：2枚の絵の形（明るさの並び）がどれだけ同じか。色・明るさを変えた、白黒やセピアにした、左右・上下に返した、
+  //   逆さにした、まん中を大きくした写真でも、同じ写真なら形は合う。文字のマスと、どのページにもある背景は見ない。
+  //   絵のある範囲（両方を合わせた四角）の中で、相手の絵を返したり大きくしたりして、明るさの相関のいちばん高い値を返す。絵が小さいときは null
+  Z.picShape = (ga, gb, med) => {
+    if (!ga || !gb || !med || ga.W !== gb.W || ga.H !== gb.H) return null;
+    const W = ga.W, H = ga.H, n = W * H;
+    // 絵のマス：文字のマスでなく、そのページの地の色（いちばん多い色）と違うマス。ただし、2枚とも、どのページにもある背景・ロゴ
+    //   （全部のページの真ん中の色）と同じマスは見ない
+    const dif = (A, i, B, j) => Math.max(Math.abs(A[i] - B[j]), Math.abs(A[i + 1] - B[j + 1]), Math.abs(A[i + 2] - B[j + 2]));
+    const bgOf = (g) => {
+      const cnt = new Map(); for (let k = 0; k < n; k++) { const q = ((g.rgb[k * 3] * 8) | 0) * 81 + ((g.rgb[k * 3 + 1] * 8) | 0) * 9 + ((g.rgb[k * 3 + 2] * 8) | 0); cnt.set(q, (cnt.get(q) || 0) + 1); }
+      let best = -1, bk = 0; for (const [q, c] of cnt) if (c > best) { best = c; bk = q; }
+      return [((bk / 81) | 0) / 8 + 1 / 16, (((bk / 9) | 0) % 9) / 8 + 1 / 16, (bk % 9) / 8 + 1 / 16];
+    };
+    const ba = bgOf(ga), bb = bgOf(gb);
+    const tmpl = (k) => dif(ga.rgb, k * 3, med, k * 3) <= 0.12 && dif(gb.rgb, k * 3, med, k * 3) <= 0.12;
+    const mk = (g, bg) => { const m = new Uint8Array(n); let c = 0; for (let k = 0; k < n; k++) if (!g.txt[k] && dif(g.rgb, k * 3, bg, 0) > 0.12 && !tmpl(k)) { m[k] = 1; c++; } return { m, c }; };
+    const pa = mk(ga, ba), pb = mk(gb, bb);
+    if (pa.c < 0.05 * n || pb.c < 0.05 * n) return null;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let k = 0; k < n; k++) if (pa.m[k] || pb.m[k]) { const x = k % W, y = (k / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const lum = (g) => { const L = new Float32Array(n); for (let k = 0; k < n; k++) L[k] = g.rgb[k * 3] * 0.3 + g.rgb[k * 3 + 1] * 0.59 + g.rgb[k * 3 + 2] * 0.11; return L; };
+    const LA = lum(ga), LB = lum(gb);
+    const corr = (map) => {
+      let m = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const kb = y * W + x; if (!pb.m[kb]) continue;
+        const q = map(x, y), xa = Math.round(q[0]), ya = Math.round(q[1]); if (xa < 0 || xa >= W || ya < 0 || ya >= H) continue;
+        const ka = ya * W + xa; if (!pa.m[ka]) continue;
+        const a = LA[ka], b = LB[kb]; m++; sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+      }
+      if (m < 30 || m < 0.7 * Math.max(pa.c, pb.c)) return -1;
+      const va = saa - sa * sa / m, vb = sbb - sb * sb / m; if (va <= 1e-6 || vb <= 1e-6) return -1;
+      return (sab - sa * sb / m) / Math.sqrt(va * vb);
+    };
+    const maps = [(x, y) => [x, y], (x, y) => [x0 + x1 - x, y], (x, y) => [x, y0 + y1 - y], (x, y) => [x0 + x1 - x, y0 + y1 - y]];
+    for (const s of [1.2, 1.4, 1.7]) maps.push((x, y) => [cx + (x - cx) / s, cy + (y - cy) / s]);
+    return Math.max(...maps.map(corr));
+  };
   Z.picMedian = (grids) => {
     const g0 = grids.find(Boolean); if (!g0) return null;
     const L = g0.W * g0.H * 3, med = new Float32Array(L).fill(1), gs = grids.filter((g) => g && g.W === g0.W && g.H === g0.H);

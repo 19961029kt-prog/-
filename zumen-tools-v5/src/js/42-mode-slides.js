@@ -141,14 +141,16 @@
       
       const med = Z.picMedian([...(a.grids || []), ...(b.grids || [])]);
       const picOf = (i, j) => Z.picCompare(a.grids && a.grids[i], b.grids && b.grids[j], med);
-      const picSame = (i, j) => { const v = picOf(i, j); return !!v && v.same >= 0.8 && v.u * v.same >= 0.1; };
+      // 版5.36：色がほとんど違っても、絵がページの1割以上あって、その形（明るさの並び）が同じ（相関0.8以上）なら、同じ写真を加工したものとみて組にする
+      const picSame = (i, j) => { const v = picOf(i, j); if (!v) return false; if (v.same >= 0.8 && v.u * v.same >= 0.1) return true; if (v.u < 0.1) return false; const ps = Z.picShape(a.grids && a.grids[i], b.grids && b.grids[j], med); return ps != null && ps >= 0.8; };
       const pairs0 = Z.matchSlidesAnchored(a.pages.length, b.pages.length, sim, 0.35, ka, kb, (i, j) => Z.vecSim(a.vecs[i], b.vecs[j]), a.pages.map((p) => norm(p.lines[0] || '')), b.pages.map((p) => norm(p.lines[0] || '')), picSame);
       // 版5.31：写真・図がほとんど同じ組は、見出しが違っても組にする（picSame）。分けるかどうかも、文字のほかに絵を見て決める（Z.splitDecide）
       // 版5.30：組になった2枚が、どのページにもある文字（フッター・ページ番号など）を除くと、同じ行が1つもなく、行どうしも全体も
       //   ほとんど似ていない（行ごとのいちばん近い行との似かたの平均と、全体の似かたが、どちらも0.14未満）ときは、同じ位置で別のスライドに
       //   差し替えたものとみて、「スライドの削除」と「スライドの追加」に分ける。絵だけのスライド（文字がフッターだけ）は分けない。
       //   見出しだけ・半分ほどの書き換え、写真の移動・大きさの変更は、同じ行が残るか、似かたが高いので分けない
-      const pairs = Z.splitReplacedSlides(pairs0, a.pages, b.pages, norm, ka, kb, picOf);
+      const shapeOf = (i, j) => Z.picShape(a.grids && a.grids[i], b.grids && b.grids[j], med);
+      const pairs = Z.splitReplacedSlides(pairs0, a.pages, b.pages, norm, ka, kb, picOf, shapeOf);
       // 3) 組ごとに文字と見た目を比べる
       const items = [];
       const slides = []; let omittedNum = 0;

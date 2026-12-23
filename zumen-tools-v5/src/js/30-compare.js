@@ -480,7 +480,7 @@
   //   追加と入れ替えが重なっても、目印が先に決まるので、違うスライドどうしを組にしない
   //   版5.25：文字が同じスライドが資料の中に2枚以上ある（絵だけのスライドで、残る文字がフッターだけ、など）ときは、文字では見分けられないので、そのスライドどうしは見た目（vis）だけで比べる
   // 版5.30：同じ位置で別のスライドに差し替えた組を分ける（スライドのPDF）
-  Z.splitReplacedSlides = (pairs, PA, PB, norm, ka, kb, pic) => {
+  Z.splitReplacedSlides = (pairs, PA, PB, norm, ka, kb, pic, shape) => {
     const cnt = (pg) => { const m = new Map(); pg.forEach((p) => new Set(p.lines.map(norm)).forEach((l) => m.set(l, (m.get(l) || 0) + 1))); return m; };
     const cA = cnt(PA), cB = cnt(PB);
     const boiler = (m, n) => (l) => (m.get(l) || 0) >= Math.max(2, n * 0.4) || /^[\d\s\/\-]*$/.test(l);
@@ -496,8 +496,8 @@
       const ls = la.map((l) => { const g = Z.bigrams(l); return Math.max(0, ...lb.map((m, k) => Z.simGrams(g, gb[k], l.length, m.length))); });
       const lmean = ls.reduce((x, y) => x + y, 0) / ls.length;
       const ja = la.join(''), jb = lb.join(''), t = Z.simGrams(Z.bigrams(ja), Z.bigrams(jb), ja.length, jb.length);
-      const pv = pic ? pic(p.a, p.b) : null;
-      const f = { a: p.a, b: p.b, na: la.length, nb: lb.length, ca: ja.length, cb: jb.length, lmean, t, pv };
+      const pv = pic ? pic(p.a, p.b) : null, ps = shape && pv ? shape(p.a, p.b) : null;
+      const f = { a: p.a, b: p.b, na: la.length, nb: lb.length, ca: ja.length, cb: jb.length, lmean, t, pv, ps };
       const split = Z.splitDecide(f);
       if (Z._splitLog) Z._splitLog.push({ ...f, split });
       if (split) { out.push({ a: p.a, b: -1 }); out.push({ a: -1, b: p.b, split: true }); } else out.push(p);
@@ -511,7 +511,9 @@
   Z.splitDecide = (f) => {
     if (!(f.lmean < 0.14 && f.t < 0.14)) return false;
     const pv = f.pv, uSame = pv ? pv.u * pv.same : 0, uDiff = pv ? pv.u * (1 - pv.same) : 0;
-    if (pv && pv.same < 0.5 && uDiff >= 0.03) return true;
+    // 版5.36：1) で色がほとんど違っても、絵の形（明るさの並び）が同じ（相関0.8以上）なら、同じ写真を加工したもの（色・明るさを変えた、
+    //   白黒やセピアにした、返した、逆さにした、まん中を大きくした）とみて、2) と同じに、どちらの文字も30文字以上あって全部違うときだけ分ける
+    if (pv && pv.same < 0.5 && uDiff >= 0.03) return f.ps != null && f.ps >= 0.8 ? Math.min(f.ca, f.cb) >= 30 : true;
     if (uSame >= 0.15) return Math.min(f.ca, f.cb) >= 30;
     return f.na + f.nb >= 3 && Math.max(f.ca, f.cb) >= 10;
   };
