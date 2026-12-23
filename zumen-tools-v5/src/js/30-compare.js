@@ -254,11 +254,13 @@
     // 並び順の決まり：見出しの下の行が、ある列の小さい順（文字は辞書の順、数字は数の順）になっているか
     const h = Math.max(headerRow(sa, val), headerRow(sb, val), 0);
     const hdrName = (sh, c) => { const v = val(sh.cells.get(cellKey(Math.max(headerRow(sh, val), 0), c))); return v || Z.colName(c) + '列'; };
-    const sortedCols = (sh, side) => shared.filter((c) => {
-      const k = side === 'o' ? c.o : c.n; const vs = []; for (let r = h + 1; r < sh.nRows; r++) { const v = val(sh.cells.get(cellKey(r, k))); if (v !== '') vs.push(v); }
+    const colVals = (sh, k) => { const vs = []; for (let r = h + 1; r < sh.nRows; r++) { const v = val(sh.cells.get(cellKey(r, k))); if (v !== '') vs.push(v); } return vs; };
+    const sortedCols = (sh, side, dir) => shared.filter((c) => {
+      const vs = colVals(sh, side === 'o' ? c.o : c.n);
       if (vs.length < 5 || new Set(vs).size < 3) return false;
-      for (let t = 1; t < vs.length; t++) if (vs[t - 1].localeCompare(vs[t], 'ja', { numeric: true }) > 0) return false; return true;
+      for (let t = 1; t < vs.length; t++) if ((dir || 1) * vs[t - 1].localeCompare(vs[t], 'ja', { numeric: true }) > 0) return false; return true;
     });
+    const isNumCol = (sh, k) => colVals(sh, k).every((v) => v.replace(/[,，]/g, '') !== '' && !isNaN(Number(v.replace(/[,，]/g, ''))));
     // 小さい順でなくても、ある列の同じ値どうしがひとかたまりに並んでいれば「〇〇ごと」
     const groupedCols = (sh, side) => shared.filter((c) => {
       const k = side === 'o' ? c.o : c.n; const vs = []; for (let r = h + 1; r < sh.nRows; r++) { const v = val(sh.cells.get(cellKey(r, k))); if (v !== '') vs.push(v); }
@@ -269,11 +271,16 @@
     const sn2 = sn.filter((c) => !so.includes(c));
     const go = groupedCols(sa, 'o'), gn = groupedCols(sb, 'n').filter((c) => !go.includes(c) && !so.includes(c));
     const oldOrder = so.length ? `旧版は「${hdrName(sa, so[0].o)}」の順` : '';
-    const newOrder = (sn2[0] || sn[0]) ? `新版は「${hdrName(sb, (sn2[0] || sn[0]).n)}」の順` : gn.length ? `新版は「${hdrName(sb, gn[0].n)}」ごとにまとめた順` : '';
+    // 版5.24：大きい順・逆の順も見る。旧と新が同じ列の小さい順なら、並べ替えたあとで番号を振り直した表
+    const sdO = sortedCols(sa, 'o', -1), sd = sortedCols(sb, 'n', -1).filter((c) => !sdO.includes(c));
+    const renum = sn.find((c) => so.includes(c));
+    const newOrder = sn2[0] ? `新版は「${hdrName(sb, sn2[0].n)}」の順` : sd[0] ? `新版は「${hdrName(sb, sd[0].n)}」の${isNumCol(sb, sd[0].n) ? '大きい順' : '逆の順'}` : gn.length ? `新版は「${hdrName(sb, gn[0].n)}」ごとにまとめた順` : '';
+    const renumText = renum ? `「${hdrName(sb, renum.n)}」は、並べ替えたあとで振り直されています。` : '';
     let hdrN = 0; const hb = headerRow(sb, val); for (let j = 0; j <= hb; j++) if (mB[j] >= 0) hdrN++;
     const dataN = matched - hdrN;
     const nChg = rows.filter((r) => r.t === 'chg').length, nIns = rows.filter((r) => r.t === 'ins').length, nDel = rows.filter((r) => r.t === 'del').length;
-    const order = oldOrder && newOrder ? `${oldOrder}、${newOrder}に並んでいます。` : newOrder ? `${newOrder}に並んでいます。` : oldOrder ? `${oldOrder}でしたが、新版はその順ではありません。` : '';
+    const order = (oldOrder && newOrder ? `${oldOrder}、${newOrder}に並んでいます。` : newOrder ? `${newOrder}に並んでいます。`
+      : renum ? `旧版も新版も「${hdrName(sb, renum.n)}」の順ですが、行の中身の並びが変わっています。` : oldOrder ? `${oldOrder}でしたが、新版はその順ではありません。` : '') + (renum && newOrder ? renumText : renum ? `「${hdrName(sb, renum.n)}」は、並べ替えたあとで振り直されたようです。` : '');
     const summary = `表の行の順番が変わりました。${order}${dataN}行のうち${moved}行の位置が変わっています。中身が同じ行は一覧に出さず、中身が変わった行（${nChg}行）と、追加（${nIns}行）・削除（${nDel}行）だけを出しています。`;
     return { rows, total: dataN + nIns + nDel, moved, oldOrder, newOrder, summary };
   }
@@ -385,6 +392,65 @@
   // ---------- スライド（PowerPoint）----------
   const slideKey = (s, norm) => norm(s.title + '\n' + s.title + '\n' + s.text);
   // スライドの組み合わせ：順番どおりに似たものを合わせ、残りから並べ替えを見つける
+  // 版5.24：スライドのPDFの組み合わせ。先に「まず同じスライド」と言える組（文字が全部同じ、または似ている度合いが0.8以上でお互いにいちばん似ている）を、順番を見ずに決める（目印）。
+  //   目印のうち、旧と新で順番どおりに並ぶいちばん長い列を背骨にし、外れた目印は「順番の入れ替え」。背骨の目印のあいだにある残りのスライドだけを、今までどおり順番どおりに似たものどうしで組にする。
+  //   追加と入れ替えが重なっても、目印が先に決まるので、違うスライドどうしを組にしない
+  Z.matchSlidesAnchored = (nA, nB, sim, thr, keyA, keyB) => {
+    thr = thr == null ? 0.3 : thr;
+    if (!nA || !nB) return Z.matchSlides(nA, nB, sim, thr);
+    const S = Array.from({ length: nA }, (_, i) => Array.from({ length: nB }, (_, j) => sim(i, j)));
+    const mA = new Int32Array(nA).fill(-1), mB = new Int32Array(nB).fill(-1);
+    // 1) 文字が全部同じスライド（同じ文字が複数なら上から順に）
+    const byKey = new Map(); for (let i = 0; i < nA; i++) if (keyA[i]) { const l = byKey.get(keyA[i]); if (l) l.push(i); else byKey.set(keyA[i], [i]); }
+    for (let j = 0; j < nB; j++) { const l = keyB[j] && byKey.get(keyB[j]); if (l && l.length) { const i = l.shift(); mA[i] = j; mB[j] = i; } }
+    // 2) よく似ていて、お互いにいちばん似ている組
+    const cand = []; for (let i = 0; i < nA; i++) if (mA[i] < 0) for (let j = 0; j < nB; j++) if (mB[j] < 0 && S[i][j] >= 0.8) cand.push([S[i][j], i, j]);
+    cand.sort((p, q) => q[0] - p[0]);
+    for (const [v, i, j] of cand) {
+      if (mA[i] >= 0 || mB[j] >= 0) continue;
+      let best = true; for (let k = 0; k < nB && best; k++) if (k !== j && mB[k] < 0 && S[i][k] > v) best = false;
+      for (let k = 0; k < nA && best; k++) if (k !== i && mA[k] < 0 && S[k][j] > v) best = false;
+      if (best) { mA[i] = j; mB[j] = i; }
+    }
+    // 3) 背骨：目印を旧の順に並べ、新の番号が増えていくいちばん長い列
+    const anc = []; for (let i = 0; i < nA; i++) if (mA[i] >= 0) anc.push([i, mA[i]]);
+    //   同じ長さの列がいくつかあるときは、旧と新の位置のずれ（|旧の番号−新の番号|の合計）が小さい列（入れ替えた2枚だけを外し、動いていないスライドを残す）
+    const n = anc.length, len = new Int32Array(n), cost = new Float64Array(n), prev = new Int32Array(n).fill(-1);
+    for (let x = 0; x < n; x++) {
+      len[x] = 1; cost[x] = Math.abs(anc[x][0] - anc[x][1]);
+      for (let y = 0; y < x; y++) if (anc[y][1] < anc[x][1]) { const l = len[y] + 1, c = cost[y] + Math.abs(anc[x][0] - anc[x][1]); if (l > len[x] || (l === len[x] && c < cost[x])) { len[x] = l; cost[x] = c; prev[x] = y; } }
+    }
+    let e = -1; for (let x = 0; x < n; x++) if (e < 0 || len[x] > len[e] || (len[x] === len[e] && cost[x] < cost[e])) e = x;
+    const bone = new Set(); for (let x = e; x >= 0; x = prev[x]) bone.add(x);
+    const pairs = [], movedPairs = [];
+    anc.forEach((p, x) => (bone.has(x) ? pairs : movedPairs).push(p));
+    const usedA = new Set(anc.map((p) => p[0])), usedB = new Set(anc.map((p) => p[1]));
+    // 4) 背骨のあいだの残りを、順番どおりに似たものどうしで
+    const pts = [[-1, -1], ...pairs, [nA, nB]];
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const ia = [], jb = [];
+      for (let i = pts[k][0] + 1; i < pts[k + 1][0]; i++) if (!usedA.has(i)) ia.push(i);
+      for (let j = pts[k][1] + 1; j < pts[k + 1][1]; j++) if (!usedB.has(j)) jb.push(j);
+      for (const [x, y] of Z.alignBySim(ia.length, jb.length, (x, y) => S[ia[x]][jb[y]], thr)) { pairs.push([ia[x], jb[y]]); usedA.add(ia[x]); usedB.add(jb[y]); }
+    }
+    // 5) 残りは、別の場所にとても似たスライドがあれば入れ替え。ただし、お互いが（組になったスライドも含めた全部の中で）いちばん似ているときだけ。
+    //    同じひな形のスライドが並ぶ資料で、消したスライドと足したスライドを「入れ替え」と取り違えないため
+    const rowMax = S.map((r) => Math.max(...r)), colMax = Array.from({ length: nB }, (_, j) => Math.max(...S.map((r) => r[j])));
+    for (let i = 0; i < nA; i++) {
+      if (usedA.has(i)) continue;
+      let best = -1, bs = 0.6;
+      for (let j = 0; j < nB; j++) { if (usedB.has(j)) continue; if (S[i][j] > bs) { bs = S[i][j]; best = j; } }
+      if (best >= 0 && bs >= rowMax[i] && bs >= colMax[best]) { movedPairs.push([i, best]); usedA.add(i); usedB.add(best); }
+    }
+    const list = [];
+    for (const [i, j] of pairs) list.push({ a: i, b: j, moved: false });
+    for (const [i, j] of movedPairs) list.push({ a: i, b: j, moved: true });
+    for (let i = 0; i < nA; i++) if (!usedA.has(i)) list.push({ a: i, b: -1 });
+    for (let j = 0; j < nB; j++) if (!usedB.has(j)) list.push({ a: -1, b: j });
+    const posOfA = new Map(list.filter((x) => x.b >= 0 && x.a >= 0).map((x) => [x.a, x.b]));
+    const ord = (x) => { if (x.b >= 0) return x.b; let k = x.a - 1; while (k >= 0 && !posOfA.has(k)) k--; return (k >= 0 ? posOfA.get(k) : -1) + 0.5 + x.a / 1e4; };
+    return list.sort((p, q) => ord(p) - ord(q));
+  };
   Z.matchSlides = (nA, nB, sim, thr) => {
     const pairs = Z.alignBySim(nA, nB, sim, thr == null ? 0.3 : thr);
     const usedA = new Set(pairs.map((p) => p[0])), usedB = new Set(pairs.map((p) => p[1]));

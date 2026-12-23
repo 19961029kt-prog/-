@@ -1,6 +1,7 @@
 # 版5.23 の確かめ：行を並べ替えた表（中身はすべて架空）。旧版は番号の順、新版は別の列の順に並べ替え、そのうえで値の変更・行の追加・削除を混ぜる。
 # 使い方：python3 tools/mkxlsort.py 出力フォルダ 種(数) 型
 #   full＝全部並べ替え／dup＝同じ中身の行が複数ある表を全部並べ替え／noid＝番号の列のない表を全部並べ替え／partial＝4行だけ別の所へ動かす
+#   renum＝全部並べ替えたあと、番号を上から振り直す（番号の列は全部の行で変わる）／desc＝数の大きい順に並べ替える
 #   cols＝全部並べ替え＋列の追加と削除／formula＝行ごとの数式と合計の行がある表を全部並べ替え／none＝並べ替えない（今までどおり）／csv＝full を CSV で
 import sys, os, random, json, csv, subprocess, shutil
 from openpyxl import Workbook
@@ -33,8 +34,11 @@ addr = {'番号': '9999', '品名': 'ばね 9', '置き場': '中庭', '班': 'D
 if kind == 'formula':
     T('計算結果の変化', old[a]['数'] * old[a]['単価'], new[a]['数'] * new[a]['単価'])
 new = [r for r in new if r is not gone] + [addr]
-key = {'full': '置き場', 'dup': '置き場', 'noid': '置き場', 'cols': '置き場', 'formula': '置き場', 'csv': '置き場'}.get(kind)
+key = {'full': '置き場', 'dup': '置き場', 'noid': '置き場', 'cols': '置き場', 'formula': '置き場', 'csv': '置き場', 'renum': '置き場'}.get(kind)
 if key: new = sorted(new, key=lambda r: (r[key], r['班'], r['番号']))
+elif kind == 'desc': new = sorted(new, key=lambda r: -r['数'])
+if kind == 'renum':
+    for q, r in enumerate(new): r['番号'] = str(1000 + q * 7)
 elif kind == 'partial':
     moved = R.sample(range(5, len(new) - 5), 4); mv = [new[k] for k in moved]; new = [r for r in new if not any(r is x for x in mv)]
     for x in mv: new.insert(R.randint(1, len(new) - 1), x)
@@ -42,7 +46,7 @@ ncols = cols[:]
 if kind == 'cols': ncols = [c for c in cols if c != '班'] + ['入れた日']; [r.setdefault('入れた日', f'12/{R.randint(1, 28)}') for r in new]; T('列の削除', '班'); T('列の追加', '', '入れた日')
 def line(r, cs): return [r['数'] * r['単価'] if c == '金額' else r.get(c, '') for c in cs]
 T('行の削除', ' ｜ '.join(str(v) for v in line(gone, cols) if v != '')[:80], ''); T('行の追加', '', ' ｜ '.join(str(v) for v in line(addr, ncols) if v != '')[:80])
-if kind in ('full', 'dup', 'noid', 'cols', 'formula', 'csv'): T('行の並べ替え', '*', '*')
+if kind in ('full', 'dup', 'noid', 'cols', 'formula', 'csv', 'renum', 'desc'): T('行の並べ替え', '*', '*')
 if kind == 'formula':
     so, sn = sum(r['数'] * r['単価'] for r in old), sum(r['数'] * r['単価'] for r in new)
     T('計算結果の変化', so, sn)
