@@ -496,8 +496,8 @@
       const ls = la.map((l) => { const g = Z.bigrams(l); return Math.max(0, ...lb.map((m, k) => Z.simGrams(g, gb[k], l.length, m.length))); });
       const lmean = ls.reduce((x, y) => x + y, 0) / ls.length;
       const ja = la.join(''), jb = lb.join(''), t = Z.simGrams(Z.bigrams(ja), Z.bigrams(jb), ja.length, jb.length);
-      const pv = pic ? pic(p.a, p.b) : null, ps = shape && pv ? shape(p.a, p.b) : null;
-      const f = { a: p.a, b: p.b, na: la.length, nb: lb.length, ca: ja.length, cb: jb.length, lmean, t, pv, ps };
+      const pv = pic ? pic(p.a, p.b) : null; const sh = shape && pv ? shape(p.a, p.b) : null, ps = sh && typeof sh === 'object' ? sh.ps : sh, rb = sh && typeof sh === 'object' ? sh.rb : null;
+      const f = { a: p.a, b: p.b, na: la.length, nb: lb.length, ca: ja.length, cb: jb.length, lmean, t, pv, ps, rb };
       const split = Z.splitDecide(f);
       if (Z._splitLog) Z._splitLog.push({ ...f, split });
       if (split) { out.push({ a: p.a, b: -1 }); out.push({ a: -1, b: p.b, split: true }); } else out.push(p);
@@ -513,7 +513,9 @@
     const pv = f.pv, uSame = pv ? pv.u * pv.same : 0, uDiff = pv ? pv.u * (1 - pv.same) : 0;
     // 版5.36：1) で色がほとんど違っても、絵の形（明るさの並び）が同じ（相関0.8以上）なら、同じ写真を加工したもの（色・明るさを変えた、
     //   白黒やセピアにした、返した、逆さにした、まん中を大きくした）とみて、2) と同じに、どちらの文字も30文字以上あって全部違うときだけ分ける
-    if (pv && pv.same < 0.5 && uDiff >= 0.03) return f.ps != null && f.ps >= 0.8 ? Math.min(f.ca, f.cb) >= 30 : true;
+    // 版5.37：形が合うだけでは、構図の似た別の写真（別の野原・別の料理など）も同じとみてしまうので、色の対応が場所ごとにそろっている
+    //   （1次式から外れるマスが3%未満）ときだけ同じ写真とみる
+    if (pv && pv.same < 0.5 && uDiff >= 0.03) return Z.picSameShape(f.ps, f.rb) ? Math.min(f.ca, f.cb) >= 30 : true;
     if (uSame >= 0.15) return Math.min(f.ca, f.cb) >= 30;
     return f.na + f.nb >= 3 && Math.max(f.ca, f.cb) >= 10;
   };
