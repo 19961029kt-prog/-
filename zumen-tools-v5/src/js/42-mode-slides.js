@@ -138,7 +138,12 @@
         if (ka[i] === kb[j]) return 0.7 + 0.3 * iv;
         return 0.7 * Z.simGrams(ga[i], gb[j], ka[i].length, kb[j].length) + 0.3 * iv;
       };
-      const pairs = Z.matchSlidesAnchored(a.pages.length, b.pages.length, sim, 0.35, ka, kb, (i, j) => Z.vecSim(a.vecs[i], b.vecs[j]), a.pages.map((p) => norm(p.lines[0] || '')), b.pages.map((p) => norm(p.lines[0] || '')));
+      const pairs0 = Z.matchSlidesAnchored(a.pages.length, b.pages.length, sim, 0.35, ka, kb, (i, j) => Z.vecSim(a.vecs[i], b.vecs[j]), a.pages.map((p) => norm(p.lines[0] || '')), b.pages.map((p) => norm(p.lines[0] || '')));
+      // 版5.30：組になった2枚が、どのページにもある文字（フッター・ページ番号など）を除くと、同じ行が1つもなく、行どうしも全体も
+      //   ほとんど似ていない（行ごとのいちばん近い行との似かたの平均と、全体の似かたが、どちらも0.14未満）ときは、同じ位置で別のスライドに
+      //   差し替えたものとみて、「スライドの削除」と「スライドの追加」に分ける。絵だけのスライド（文字がフッターだけ）は分けない。
+      //   見出しだけ・半分ほどの書き換え、写真の移動・大きさの変更は、同じ行が残るか、似かたが高いので分けない
+      const pairs = Z.splitReplacedSlides(pairs0, a.pages, b.pages, norm, ka, kb);
       // 3) 組ごとに文字と見た目を比べる
       const items = [];
       const slides = []; let omittedNum = 0;

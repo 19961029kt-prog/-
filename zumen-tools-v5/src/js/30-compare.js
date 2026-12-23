@@ -461,6 +461,27 @@
   //   目印のうち、旧と新で順番どおりに並ぶいちばん長い列を背骨にし、外れた目印は「順番の入れ替え」。背骨の目印のあいだにある残りのスライドだけを、今までどおり順番どおりに似たものどうしで組にする。
   //   追加と入れ替えが重なっても、目印が先に決まるので、違うスライドどうしを組にしない
   //   版5.25：文字が同じスライドが資料の中に2枚以上ある（絵だけのスライドで、残る文字がフッターだけ、など）ときは、文字では見分けられないので、そのスライドどうしは見た目（vis）だけで比べる
+  // 版5.30：同じ位置で別のスライドに差し替えた組を分ける（スライドのPDF）
+  Z.splitReplacedSlides = (pairs, PA, PB, norm, ka, kb) => {
+    const cnt = (pg) => { const m = new Map(); pg.forEach((p) => new Set(p.lines.map(norm)).forEach((l) => m.set(l, (m.get(l) || 0) + 1))); return m; };
+    const cA = cnt(PA), cB = cnt(PB);
+    const boiler = (m, n) => (l) => (m.get(l) || 0) >= Math.max(2, n * 0.4) || /^[\d\s\/\-]*$/.test(l);
+    const bA = boiler(cA, PA.length), bB = boiler(cB, PB.length);
+    const out = [];
+    for (const p of pairs) {
+      if (p.a < 0 || p.b < 0 || ka[p.a] === kb[p.b]) { out.push(p); continue; }
+      const la = PA[p.a].lines.map(norm).filter((l) => l && !bA(l)), lb = PB[p.b].lines.map(norm).filter((l) => l && !bB(l));
+      if (!la.length || !lb.length) { out.push(p); continue; }
+      const sb = new Set(lb);
+      if (la.some((l) => sb.has(l))) { out.push(p); continue; }
+      const gb = lb.map(Z.bigrams);
+      const ls = la.map((l) => { const g = Z.bigrams(l); return Math.max(0, ...lb.map((m, k) => Z.simGrams(g, gb[k], l.length, m.length))); });
+      const lmean = ls.reduce((x, y) => x + y, 0) / ls.length;
+      const ja = la.join(''), jb = lb.join(''), t = Z.simGrams(Z.bigrams(ja), Z.bigrams(jb), ja.length, jb.length);
+      if (lmean < 0.14 && t < 0.14) { out.push({ a: p.a, b: -1 }); out.push({ a: -1, b: p.b, split: true }); } else out.push(p);
+    }
+    return out;
+  };
   Z.matchSlidesAnchored = (nA, nB, sim, thr, keyA, keyB, vis, titleA, titleB) => {
     thr = thr == null ? 0.3 : thr;
     if (!nA || !nB) return Z.matchSlides(nA, nB, sim, thr);

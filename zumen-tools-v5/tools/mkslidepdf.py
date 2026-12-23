@@ -10,6 +10,8 @@
 #   版5.26で足した型：para1＝ふつうの1枚の見出しと中身を全部言い換える／para2＝となり合うふつうの2枚の見出しと中身を全部言い換える
 #   picmove＝絵だけのスライド1枚の絵の場所を大きく変える／picshrink＝絵だけのスライド1枚の絵を小さくして場所を変える
 #   （どれも同じスライドのまま。para1・para2 は版5.27では削除と追加に分かれる＝既知の制限）
+#   版5.30で足した型：titlechg＝1枚の見出しだけ別の言葉にする／half＝1枚の見出しと中身の半分を書き換える（どちらも同じスライドの書き換えのまま）
+#   swapdiff＝同じ位置の1枚を、題材の違う別のスライドに替える（スライドの削除と追加）
 import sys, os, random, json, subprocess, shutil
 from pptx import Presentation
 from pptx.util import Pt, Inches
@@ -20,7 +22,7 @@ words = ['利用者', '当番', '費用', '時間帯', '場所', '連絡', '道�
 def body(k):
     return [f'{R.choice(words)}は{R.randint(2, 40)}件で、{R.choice(["先月より増えた", "前の年と同じ", "少し減った", "目標に届いた"])}。' for _ in range(R.randint(2, 4))]
 n = R.randint(8, 11); names = R.sample(topics, min(n, len(topics)))
-FOOT = kind in ('picadd', 'picswap', 'picchg', 'tmplrep', 'rewrite', 'para1', 'para2', 'picmove', 'picshrink')
+FOOT = kind in ('titlechg', 'half', 'swapdiff', 'picadd', 'picswap', 'picchg', 'tmplrep', 'rewrite', 'para1', 'para2', 'picmove', 'picshrink')
 slides = [{'id': f's{k}', 'title': names[k % len(names)] if kind != 'dup' or k not in (3, 5, 7) else '進み具合のまとめ', 'lines': body(k), 'pic': False} for k in range(n)]
 if kind == 'tmplrep':
     shops = ['北口', '南口', '東口', '西口', '駅前', '本町', '新町', '港']
@@ -67,6 +69,16 @@ elif kind in ('para1', 'para2'):
         x = new[k]; x['title'], x['lines'] = alt[q][0], list(alt[q][1])
     for _ in range(14): T('文字の?', '*', '*')
     T('見た目の違い?', '', ''); T('見た目の違い?', '', '')
+elif kind == 'titlechg':
+    x = new[4]; o = x['title']; x['title'] = '話し合いで決まったこと'; T('文字の書き換え', o, x['title'])
+    T('見た目の違い?', '', '')
+elif kind == 'half':
+    x = new[4]; x['title'] = '決まったことと残り'; x['lines'] = ['ここは新しく書いた一文。'] + x['lines'][1:]
+    for _ in range(6): T('文字の?', '*', '*')
+    T('見た目の違い?', '', '')
+elif kind == 'swapdiff':
+    k = 4; gone = new[k]; new[k] = {'id': 'rep', 'title': '雨の日の段取り', 'lines': ['屋根のある場所に受付を移す。', '長靴を十足そろえて貸す。', '中止は朝七時に決める。'], 'pic': False}
+    T('スライドの削除', gone['title'], ''); T('スライドの追加', '', '雨の日の段取り')
 elif kind in ('picmove', 'picshrink'):
     x = new[pos(new, 's4')]; new[pos(new, 's4')] = dict(x, place=((7.5, 3.6, 5, 2.8) if kind == 'picshrink' else (4.2, 2.2, 8.8, 4.9)))
     T('見た目の違い', '', ''); T('見た目の違い?', '', '')
