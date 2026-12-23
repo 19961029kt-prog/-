@@ -9,7 +9,7 @@
 #   samepos＝1枚消して、同じ位置に別の1枚を足す／none＝並べ替えない（文を2つ書き換えるだけ）
 #   版5.26で足した型：para1＝ふつうの1枚の見出しと中身を全部言い換える／para2＝となり合うふつうの2枚の見出しと中身を全部言い換える
 #   picmove＝絵だけのスライド1枚の絵の場所を大きく変える／picshrink＝絵だけのスライド1枚の絵を小さくして場所を変える
-#   （どれも同じスライドのまま。スライドの削除・追加・順番の入れ替えが出ないこと）
+#   （どれも同じスライドのまま。para1・para2 は版5.27では削除と追加に分かれる＝既知の制限）
 import sys, os, random, json, subprocess, shutil
 from pptx import Presentation
 from pptx.util import Pt, Inches

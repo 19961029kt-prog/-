@@ -437,23 +437,14 @@
     const second = (vals, k) => Math.max(-1, ...vals.filter((_, x) => x !== k));
     const mutual = (i, j) => S[i][j] >= rowMax[i] && S[i][j] >= colMax[j] && S[i][j] - second(S[i], j) >= 0.02 && S[i][j] - second(S.map((r) => r[j]), i) >= 0.02;
     const gapOk = (i, j) => (titleA && titleA[i] && titleA[i] === titleB[j]) || shared(i, j) || mutual(i, j);
-    //    版5.26：d) あいだの枚数が旧と新で同じで、同じ順番の位置にあり、お互いに、ほかのどのスライドよりも0.03以上低くはない（全部言い換えた同じスライド。
-    //       ふつうのスライドどうしは似ている度合いが近いので、いちばんとの差が小さければ同じスライドとみる。同じひな形の別のスライドに替えたときは、
-    //       ほかのスライドのほうがはっきり似ているので組にしない）
-    //       ただし、同じひな形のスライドが並ぶ資料（売り場ごとの報告、品ごとのカードなど。ほかの2枚以上と0.68以上似ている）では組にしない
-    const family = (i, j) => S[i].filter((v, k) => k !== j && v >= 0.68).length >= 2 || S.filter((r, k) => k !== i && r[j] >= 0.68).length >= 2;
-    const nearBest = (i, j) => S[i][j] >= rowMax[i] - 0.03 && S[i][j] >= colMax[j] - 0.03 && !family(i, j);
     const pts = [[-1, -1], ...pairs].sort((p, q) => p[0] - q[0]); pts.push([nA, nB]);
-    const gapOf = new Map();
     for (let k = 0; k + 1 < pts.length; k++) {
       const ia = [], jb = [];
       for (let i = pts[k][0] + 1; i < pts[k + 1][0]; i++) if (!usedA.has(i)) ia.push(i);
       for (let j = pts[k][1] + 1; j < pts[k + 1][1]; j++) if (!usedB.has(j)) jb.push(j);
-      ia.forEach((i) => gapOf.set(i, k));
-      const same = ia.length === jb.length;
-      const ok = (x, y) => gapOk(ia[x], jb[y]) || (same && x === y && nearBest(ia[x], jb[y]));
+      const ok = (x, y) => gapOk(ia[x], jb[y]);
       for (const [x, y] of Z.alignBySim(ia.length, jb.length, (x, y) => (vis && !ok(x, y) ? 0 : S[ia[x]][jb[y]]), thr)) { pairs.push([ia[x], jb[y]]); usedA.add(ia[x]); usedB.add(jb[y]); }
-      //    版5.26：e) 文字がまったく同じ（絵だけ、など）で、見た目では組にならずに残った旧と新は、順番どおりに組にする（写真を大きく動かした・小さくした同じスライド。版5.24と同じ）
+      //    版5.26：d) 文字がまったく同じ（絵だけ、など）で、見た目では組にならずに残った旧と新は、順番どおりに組にする（写真を大きく動かした・小さくした同じスライド。版5.24と同じ）
       if (vis) {
         const ra = ia.filter((i) => !usedA.has(i)), rb = jb.filter((j) => !usedB.has(j));
         if (ra.length === rb.length) ra.forEach((i, t) => { if (shared(i, rb[t])) { pairs.push([i, rb[t]]); usedA.add(i); usedB.add(rb[t]); } });
