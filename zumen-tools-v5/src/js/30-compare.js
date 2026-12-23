@@ -567,8 +567,9 @@
         }
       }
     }
-    A.forEach((x, i) => { if (!usedA.has(i)) out.push({ t: 'del', label: `${KIND[x.kind] || '図形'}の削除`, where: `スライド${sb.no}`, old: Z.clip(x.text.join(' ') || x.name, 80), neu: '', shA: i }); });
-    B.forEach((y, j) => { if (!usedB.has(j)) out.push({ t: 'ins', label: `${KIND[y.kind] || '図形'}の追加`, where: `スライド${sb.no}`, old: '', neu: Z.clip(y.text.join(' ') || y.name, 80), shB: j }); });
+    // 版5.28：図形の追加・削除は、図形の文字を切らずに全部入れる
+    A.forEach((x, i) => { if (!usedA.has(i)) out.push({ t: 'del', label: `${KIND[x.kind] || '図形'}の削除`, where: `スライド${sb.no}`, old: x.text.join(' ') || x.name, neu: '', shA: i, full: true }); });
+    B.forEach((y, j) => { if (!usedB.has(j)) out.push({ t: 'ins', label: `${KIND[y.kind] || '図形'}の追加`, where: `スライド${sb.no}`, old: '', neu: y.text.join(' ') || y.name, shB: j, full: true }); });
     return out;
   }
   const KIND = { sp: '図形', pic: '画像', table: '表', chart: 'グラフ', line: '線', object: '埋め込み' };
