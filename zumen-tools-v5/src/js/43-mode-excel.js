@@ -8,15 +8,14 @@
   const stats = (res) => {
     const c = (f) => res.items.filter(f).length;
     return [
-      ['c-chg', c((x) => x.t === 'chg' && x.label !== 'シート名の変更'), 'セルの変更'],
+      ['c-chg', c((x) => x.t === 'chg'), 'セルの変更'],
       ['c-ins', c((x) => x.label === '行の追加'), '追加された行'],
       ['c-del', c((x) => x.label === '行の削除'), '削除された行'],
       ['c-mov', c((x) => x.t === 'mov' && !x.reorder), '移動した行'],
       ['c-mov', c((x) => x.reorder), '行を並べ替えた表'],
       ['c-ins', c((x) => x.label === '列の追加'), '追加された列'],
       ['c-del', c((x) => x.label === '列の削除'), '削除された列'],
-      ['', c((x) => /^シートの(追加|削除)$/.test(x.label)), 'シートの追加・削除'],
-      ['', c((x) => x.label === 'シート名の変更'), 'シート名の変更'],  // 版5.32
+      ['', c((x) => /シート/.test(x.label)), 'シートの追加・削除'],
     ].filter((x) => x[1] || x[0] === 'c-chg');
   };
   const ST = { same: ['', '変更なし'], changed: ['chg', ''], added: ['ins', '追加'], removed: ['del', '削除'], renamed: ['mov', '名前の変更'] };
