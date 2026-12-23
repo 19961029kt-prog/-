@@ -12,6 +12,11 @@
 #   （どれも同じスライドのまま。para1・para2 は版5.27では削除と追加に分かれる＝既知の制限）
 #   版5.30で足した型：titlechg＝1枚の見出しだけ別の言葉にする／half＝1枚の見出しと中身の半分を書き換える（どちらも同じスライドの書き換えのまま）
 #   swapdiff＝同じ位置の1枚を、題材の違う別のスライドに替える（スライドの削除と追加）
+#   版5.31で足した型（見出しと写真・図のスライドが交ざる資料。右上にロゴ）：
+#     ptitle＝写真のスライドの見出しだけを替える／ppart＝見出しと写真の一部を替える／pfig＝図のスライドの見出しだけを替える（どれも同じスライド）
+#     ptmpl＝同じ見出しのまま写真だけ替える（同じスライド。見た目の違い）
+#     pboth＝写真も見出しも別のものに替える／pfigboth＝図も見出しも別のものに替える（スライドの削除と追加）
+#     ptiny＝見出しだけのスライドの見出しを替える（同じスライド）／plogo＝ロゴと帯だけが共通の、別の文のスライドに替える（スライドの削除と追加）
 import sys, os, random, json, subprocess, shutil
 from pptx import Presentation
 from pptx.util import Pt, Inches
@@ -22,7 +27,8 @@ words = ['利用者', '当番', '費用', '時間帯', '場所', '連絡', '道�
 def body(k):
     return [f'{R.choice(words)}は{R.randint(2, 40)}件で、{R.choice(["先月より増えた", "前の年と同じ", "少し減った", "目標に届いた"])}。' for _ in range(R.randint(2, 4))]
 n = R.randint(8, 11); names = R.sample(topics, min(n, len(topics)))
-FOOT = kind in ('titlechg', 'half', 'swapdiff', 'picadd', 'picswap', 'picchg', 'tmplrep', 'rewrite', 'para1', 'para2', 'picmove', 'picshrink')
+PK = kind in ('ptitle', 'ppart', 'pfig', 'ptmpl', 'pboth', 'pfigboth', 'ptiny', 'plogo')
+FOOT = PK or kind in ('titlechg', 'half', 'swapdiff', 'picadd', 'picswap', 'picchg', 'tmplrep', 'rewrite', 'para1', 'para2', 'picmove', 'picshrink')
 slides = [{'id': f's{k}', 'title': names[k % len(names)] if kind != 'dup' or k not in (3, 5, 7) else '進み具合のまとめ', 'lines': body(k), 'pic': False} for k in range(n)]
 if kind == 'tmplrep':
     shops = ['北口', '南口', '東口', '西口', '駅前', '本町', '新町', '港']
@@ -31,6 +37,13 @@ if kind in ('picadd', 'picswap', 'picchg', 'picmove', 'picshrink'):
     for k in (2, 4, 6, 7): slides[k]['pic'] = True; slides[k]['title'] = ''; slides[k]['lines'] = []; slides[k]['color'] = (R.randint(0, 200), R.randint(0, 200), R.randint(0, 200)); slides[k]['shape'] = k
 if kind == 'pic':
     for k in (2, 6): slides[k]['pic'] = True; slides[k]['title'] = ''; slides[k]['lines'] = []; slides[k]['color'] = (R.randint(0, 200), R.randint(0, 200), R.randint(0, 200)); slides[k]['shape'] = k
+if PK:
+    caps = ['川の朝', '工場の屋根', '駅前の広場', '畑の様子', '古い倉庫', '海辺の道', '橋の下', '山の上の池']
+    for k in (2, 4, 6):
+        slides[k].update(title=caps[k // 2], lines=[], photo=R.randint(1, 10 ** 6))
+    for k in (3, 7):
+        if k < n: slides[k].update(title=['売れた数', '来た人の数'][k // 4], lines=[], fig=[R.randint(2, 9) for _ in range(6)])
+    slides[5].update(title='目次', lines=[])
 new = [dict(s, lines=list(s['lines'])) for s in slides]
 truth = []
 def T(label, o='', nw=''): truth.append({'label': label, 'old': o, 'neu': nw})
@@ -79,6 +92,23 @@ elif kind == 'half':
 elif kind == 'swapdiff':
     k = 4; gone = new[k]; new[k] = {'id': 'rep', 'title': '雨の日の段取り', 'lines': ['屋根のある場所に受付を移す。', '長靴を十足そろえて貸す。', '中止は朝七時に決める。'], 'pic': False}
     T('スライドの削除', gone['title'], ''); T('スライドの追加', '', '雨の日の段取り')
+elif kind == 'ptitle':
+    x = new[4]; o = x['title']; x['title'] = '夜明けの水ぎわ'; T('文字の', o, ''); T('文字の?', '', x['title']); T('見た目の違い?', '', '')
+elif kind == 'ppart':
+    x = new[4]; o = x['title']; x['title'] = '直したあとの様子'; x['part'] = True; T('文字の', o, ''); T('文字の?', '', x['title']); T('見た目の違い', '', ''); T('見た目の違い?', '', '')
+elif kind == 'pfig':
+    x = new[3]; o = x['title']; x['title'] = '月ごとの伸び'; T('文字の', o, ''); T('文字の?', '', x['title']); T('見た目の違い?', '', '')
+elif kind == 'ptmpl':
+    x = new[4]; x['photo'] = x['photo'] + 7; T('見た目の違い', '', ''); T('見た目の違い?', '', '')
+elif kind == 'pboth':
+    x = new[4]; gone = dict(x); new[4] = dict(x, id='rep', title='祭りの夜店', photo=x['photo'] + 99); T('スライドの削除', gone['title'], ''); T('スライドの追加', '', '祭りの夜店')
+elif kind == 'pfigboth':
+    x = new[3]; gone = dict(x); new[3] = dict(x, id='rep', title='休んだ人', fig=[R.randint(2, 9) for _ in range(4)], figc=(200, 90, 30)); T('スライドの削除', gone['title'], ''); T('スライドの追加', '', '休んだ人')
+elif kind == 'ptiny':
+    x = new[5]; o = x['title']; x['title'] = 'きょう話すこと'; T('文字の', o, ''); T('文字の?', '', x['title']); T('見た目の違い?', '', '')
+elif kind == 'plogo':
+    k = 0; gone = new[k]; new[k] = {'id': 'rep', 'title': '雨の日の段取り', 'lines': ['屋根のある場所に受付を移す。', '長靴を十足そろえて貸す。'], 'pic': False}
+    T('スライドの削除', gone['title'], ''); T('スライドの追加', '', '雨の日の段取り')
 elif kind in ('picmove', 'picshrink'):
     x = new[pos(new, 's4')]; new[pos(new, 's4')] = dict(x, place=((7.5, 3.6, 5, 2.8) if kind == 'picshrink' else (4.2, 2.2, 8.8, 4.9)))
     T('見た目の違い', '', ''); T('見た目の違い?', '', '')
@@ -91,11 +121,27 @@ def build(lst, base):
         bar = sl.shapes.add_shape(1, 0, 0, prs.slide_width, Inches(0.35)); bar.fill.solid(); bar.line.fill.background()
         if FOOT:
             ft = sl.shapes.add_textbox(Inches(0.5), Inches(7.0), Inches(8), Inches(0.4)); ft.text_frame.text = 'みどり町　広報係　※試験用の架空の資料です'; ft.text_frame.paragraphs[0].runs[0].font.size = Pt(11)
+        if PK:
+            lg = sl.shapes.add_shape(9, Inches(12.2), Inches(0.5), Inches(0.7), Inches(0.7)); lg.fill.solid(); lg.line.fill.background()
+        if s.get('photo'):
+            RR = random.Random(s['photo']); im = Image.new('RGB', (800, 450)); d = ImageDraw.Draw(im)
+            c0 = (RR.randint(40, 200), RR.randint(40, 200), RR.randint(40, 200))
+            for yy in range(450): d.line([0, yy, 800, yy], fill=tuple(min(255, v + yy // 4) for v in c0))
+            for _ in range(14):
+                x0, y0 = RR.randint(-50, 750), RR.randint(-50, 400); r = RR.randint(30, 140); d.ellipse([x0, y0, x0 + r, y0 + r], fill=(RR.randint(0, 255), RR.randint(0, 255), RR.randint(0, 255)))
+            if s.get('part'): d.rectangle([520, 60, 760, 260], fill=(250, 240, 30))
+            pp = f'{out}/ph_{s["id"]}_{s["photo"]}{"p" if s.get("part") else ""}.png'; im.save(pp); sl.shapes.add_picture(pp, Inches(2.2), Inches(1.9), Inches(8.9), Inches(5.0))
+        if s.get('fig'):
+            im = Image.new('RGB', (800, 450), (255, 255, 255)); d = ImageDraw.Draw(im); c = s.get('figc', (40, 90, 170))
+            d.line([50, 400, 760, 400], fill=(0, 0, 0), width=3); d.line([50, 400, 50, 30], fill=(0, 0, 0), width=3)
+            for t, v in enumerate(s['fig']): d.rectangle([80 + t * 110, 400 - v * 38, 150 + t * 110, 400], fill=c)
+            pp = f'{out}/fg_{s["id"]}_{len(s["fig"])}_{sum(s["fig"])}.png'; im.save(pp); sl.shapes.add_picture(pp, Inches(2.2), Inches(1.9), Inches(8.9), Inches(5.0))
         if s['pic']:
             im = Image.new('RGB', (800, 450), (250, 250, 250)); d = ImageDraw.Draw(im); c = s['color']
             for t in range(6): d.rectangle([60 + t * 110, 380 - (t + 2) * 35 - s['shape'] * 5, 140 + t * 110, 380], fill=c)
             p = f'{out}/pic_{s["id"]}.png'; im.save(p); pl = s.get('place', (2, 1, 9, 5.1)); sl.shapes.add_picture(p, Inches(pl[0]), Inches(pl[1]), Inches(pl[2]), Inches(pl[3])); continue
         tb = sl.shapes.add_textbox(Inches(0.7), Inches(0.7), Inches(12), Inches(1)); tb.text_frame.text = s['title']; tb.text_frame.paragraphs[0].runs[0].font.size = Pt(36)
+        if not s['lines']: continue
         bd = sl.shapes.add_textbox(Inches(0.9), Inches(2.0), Inches(11.5), Inches(4.5)); tf = bd.text_frame
         for q, line in enumerate(s['lines']):
             para = tf.paragraphs[0] if q == 0 else tf.add_paragraph(); para.text = line; para.runs[0].font.size = Pt(24)

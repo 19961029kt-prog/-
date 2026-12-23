@@ -33,6 +33,45 @@
     for (let i = 0; i < w * h; i++) v[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255;
     return v;
   };
+  // 版5.31：絵・写真・図・表の枠などを見るための、文字を除いたマス目（48マス幅、色つき）。文字の入ったマスは見ない
+  Z.picGrid = (cv, pg) => {
+    const W = 48, H = Math.max(1, Math.round(48 * cv.height / cv.width));
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(cv, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data, rgb = new Float32Array(W * H * 3), txt = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) { rgb[i * 3] = d[i * 4] / 255; rgb[i * 3 + 1] = d[i * 4 + 1] / 255; rgb[i * 3 + 2] = d[i * 4 + 2] / 255; }
+    if (pg && pg.items) for (const it of pg.items) {
+      if (!it.str || !it.str.trim()) continue;
+      const x0 = Math.floor((it.x - it.h * 0.2) / pg.w * W), x1 = Math.ceil((it.x + it.w + it.h * 0.2) / pg.w * W);
+      const y0 = Math.floor((it.y - it.h * 1.1) / pg.h * H), y1 = Math.ceil((it.y + it.h * 0.35) / pg.h * H);
+      for (let yy = Math.max(0, y0); yy < Math.min(H, y1); yy++) for (let xx = Math.max(0, x0); xx < Math.min(W, x1); xx++) txt[yy * W + xx] = 1;
+    }
+    return { W, H, rgb, txt };
+  };
+  // 版5.31：2枚の絵が同じかどうか。資料のどのページにもある背景・ロゴ（全部のページの真ん中の色）と文字のマスを除いて、絵のあるマスのうち色が同じマスの割合。
+  //   絵のあるマスがどちらにもほとんどないときは null（絵では決められない）
+  Z.picCompare = (ga, gb, med) => {
+    if (!ga || !gb || ga.W !== gb.W || ga.H !== gb.H) return null;
+    const n = ga.W * ga.H; let u = 0, same = 0, ca = 0, cb = 0, free = 0;
+    const dif = (A, i, B, j) => Math.max(Math.abs(A[i] - B[j]), Math.abs(A[i + 1] - B[j + 1]), Math.abs(A[i + 2] - B[j + 2]));
+    for (let k = 0; k < n; k++) {
+      if (ga.txt[k] || gb.txt[k]) continue;
+      free++;
+      const i = k * 3, ia = dif(ga.rgb, i, med, i) > 0.12, ib = dif(gb.rgb, i, med, i) > 0.12;
+      ca += ia; cb += ib;
+      if (!ia && !ib) continue;
+      u++; if (dif(ga.rgb, i, gb.rgb, i) <= 0.12) same++;
+    }
+    return { u: u / n, fa: ca / n, fb: cb / n, same: u ? same / u : 1, free: free / n };
+  };
+  Z.picMedian = (grids) => {
+    const g0 = grids.find(Boolean); if (!g0) return null;
+    const L = g0.W * g0.H * 3, med = new Float32Array(L).fill(1), gs = grids.filter((g) => g && g.W === g0.W && g.H === g0.H);
+    if (gs.length < 3) return med;
+    const v = new Float32Array(gs.length);
+    for (let i = 0; i < L; i++) { let m = 0; for (const g of gs) if (!g.txt[(i / 3) | 0]) v[m++] = g.rgb[i]; if (m >= 3) { const s = Array.from(v.subarray(0, m)).sort((p, q) => p - q); med[i] = s[m >> 1]; } }
+    return med;
+  };
   Z.vecSim = (a, b) => {
     if (!a || !b) return 0;
     let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);

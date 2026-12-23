@@ -126,7 +126,7 @@
       // 1) 小さな画像（並びの見当用）
       const total = a.pages.length + b.pages.length; let done = 0;
       for (const m of [a, b]) for (let i = 0; i < m.pages.length; i++) {
-        if (!m.vecs[i]) { const cv = await Z.pdfRender(m.doc, i + 1, TH_W, { read: true }); m.vecs[i] = Z.thumbVec(cv); m.thumbs[i] = cv.toDataURL('image/jpeg', 0.7); }
+        if (!m.vecs[i]) { const cv = await Z.pdfRender(m.doc, i + 1, TH_W, { read: true }); m.vecs[i] = Z.thumbVec(cv); m.grids = m.grids || []; m.grids[i] = Z.picGrid(cv, m.pages[i]); m.thumbs[i] = cv.toDataURL('image/jpeg', 0.7); }
         done++; if (done % 3 === 0) await P.progress(`ページの小さな画像を作っています… ${done} / ${total}`, 5 + (done / total) * 35);
       }
       // 2) スライドの組み合わせ（文字と見た目の両方で）
@@ -138,12 +138,17 @@
         if (ka[i] === kb[j]) return 0.7 + 0.3 * iv;
         return 0.7 * Z.simGrams(ga[i], gb[j], ka[i].length, kb[j].length) + 0.3 * iv;
       };
-      const pairs0 = Z.matchSlidesAnchored(a.pages.length, b.pages.length, sim, 0.35, ka, kb, (i, j) => Z.vecSim(a.vecs[i], b.vecs[j]), a.pages.map((p) => norm(p.lines[0] || '')), b.pages.map((p) => norm(p.lines[0] || '')));
+      
+      const med = Z.picMedian([...(a.grids || []), ...(b.grids || [])]);
+      const picOf = (i, j) => Z.picCompare(a.grids && a.grids[i], b.grids && b.grids[j], med);
+      const picSame = (i, j) => { const v = picOf(i, j); return !!v && v.same >= 0.8 && v.u * v.same >= 0.1; };
+      const pairs0 = Z.matchSlidesAnchored(a.pages.length, b.pages.length, sim, 0.35, ka, kb, (i, j) => Z.vecSim(a.vecs[i], b.vecs[j]), a.pages.map((p) => norm(p.lines[0] || '')), b.pages.map((p) => norm(p.lines[0] || '')), picSame);
+      // 版5.31：写真・図がほとんど同じ組は、見出しが違っても組にする（picSame）。分けるかどうかも、文字のほかに絵を見て決める（Z.splitDecide）
       // 版5.30：組になった2枚が、どのページにもある文字（フッター・ページ番号など）を除くと、同じ行が1つもなく、行どうしも全体も
       //   ほとんど似ていない（行ごとのいちばん近い行との似かたの平均と、全体の似かたが、どちらも0.14未満）ときは、同じ位置で別のスライドに
       //   差し替えたものとみて、「スライドの削除」と「スライドの追加」に分ける。絵だけのスライド（文字がフッターだけ）は分けない。
       //   見出しだけ・半分ほどの書き換え、写真の移動・大きさの変更は、同じ行が残るか、似かたが高いので分けない
-      const pairs = Z.splitReplacedSlides(pairs0, a.pages, b.pages, norm, ka, kb);
+      const pairs = Z.splitReplacedSlides(pairs0, a.pages, b.pages, norm, ka, kb, picOf);
       // 3) 組ごとに文字と見た目を比べる
       const items = [];
       const slides = []; let omittedNum = 0;

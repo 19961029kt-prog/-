@@ -462,7 +462,7 @@
   //   追加と入れ替えが重なっても、目印が先に決まるので、違うスライドどうしを組にしない
   //   版5.25：文字が同じスライドが資料の中に2枚以上ある（絵だけのスライドで、残る文字がフッターだけ、など）ときは、文字では見分けられないので、そのスライドどうしは見た目（vis）だけで比べる
   // 版5.30：同じ位置で別のスライドに差し替えた組を分ける（スライドのPDF）
-  Z.splitReplacedSlides = (pairs, PA, PB, norm, ka, kb) => {
+  Z.splitReplacedSlides = (pairs, PA, PB, norm, ka, kb, pic) => {
     const cnt = (pg) => { const m = new Map(); pg.forEach((p) => new Set(p.lines.map(norm)).forEach((l) => m.set(l, (m.get(l) || 0) + 1))); return m; };
     const cA = cnt(PA), cB = cnt(PB);
     const boiler = (m, n) => (l) => (m.get(l) || 0) >= Math.max(2, n * 0.4) || /^[\d\s\/\-]*$/.test(l);
@@ -478,11 +478,26 @@
       const ls = la.map((l) => { const g = Z.bigrams(l); return Math.max(0, ...lb.map((m, k) => Z.simGrams(g, gb[k], l.length, m.length))); });
       const lmean = ls.reduce((x, y) => x + y, 0) / ls.length;
       const ja = la.join(''), jb = lb.join(''), t = Z.simGrams(Z.bigrams(ja), Z.bigrams(jb), ja.length, jb.length);
-      if (lmean < 0.14 && t < 0.14) { out.push({ a: p.a, b: -1 }); out.push({ a: -1, b: p.b, split: true }); } else out.push(p);
+      const pv = pic ? pic(p.a, p.b) : null;
+      const f = { a: p.a, b: p.b, na: la.length, nb: lb.length, ca: ja.length, cb: jb.length, lmean, t, pv };
+      const split = Z.splitDecide(f);
+      if (Z._splitLog) Z._splitLog.push({ ...f, split });
+      if (split) { out.push({ a: p.a, b: -1 }); out.push({ a: -1, b: p.b, split: true }); } else out.push(p);
     }
     return out;
   };
-  Z.matchSlidesAnchored = (nA, nB, sim, thr, keyA, keyB, vis, titleA, titleB) => {
+  // 版5.31：文字だけで決めない。文字の違いが大きくても、
+  //   1) 絵・写真・図（資料のどのページにもある背景・ロゴと、文字のマスを除いた所）がどちらかにあって、その色がほとんど違う（絵のあるマスの半分より多くが違い、違うマスがページの3%以上）→ 分ける
+  //   2) 同じ絵がページの15%以上を占める（写真・図はそのままで、見出しや短い文だけ替えた）→ 分けない。ただし、どちらの文字も30文字以上あって全部違うときは分ける
+  //   3) 絵では決められない（絵がない、または表の枠・小さな図形だけが同じ）→ 文字が3行以上（旧と新の合計）あり、多いほうが10文字以上のときだけ分ける（見出しだけ・数字1つだけ・短い1行だけのスライドは分けない）
+  Z.splitDecide = (f) => {
+    if (!(f.lmean < 0.14 && f.t < 0.14)) return false;
+    const pv = f.pv, uSame = pv ? pv.u * pv.same : 0, uDiff = pv ? pv.u * (1 - pv.same) : 0;
+    if (pv && pv.same < 0.5 && uDiff >= 0.03) return true;
+    if (uSame >= 0.15) return Math.min(f.ca, f.cb) >= 30;
+    return f.na + f.nb >= 3 && Math.max(f.ca, f.cb) >= 10;
+  };
+  Z.matchSlidesAnchored = (nA, nB, sim, thr, keyA, keyB, vis, titleA, titleB, picSame) => {
     thr = thr == null ? 0.3 : thr;
     if (!nA || !nB) return Z.matchSlides(nA, nB, sim, thr);
     const cA = new Map(), cB = new Map(); keyA.forEach((k) => cA.set(k, (cA.get(k) || 0) + 1)); keyB.forEach((k) => cB.set(k, (cB.get(k) || 0) + 1));
@@ -522,7 +537,8 @@
     const rowMax = S.map((r) => Math.max(...r)), colMax = Array.from({ length: nB }, (_, j) => Math.max(...S.map((r) => r[j])));
     const second = (vals, k) => Math.max(-1, ...vals.filter((_, x) => x !== k));
     const mutual = (i, j) => S[i][j] >= rowMax[i] && S[i][j] >= colMax[j] && S[i][j] - second(S[i], j) >= 0.02 && S[i][j] - second(S.map((r) => r[j]), i) >= 0.02;
-    const gapOk = (i, j) => (titleA && titleA[i] && titleA[i] === titleB[j]) || shared(i, j) || mutual(i, j);
+    //    版5.31：d) 文字を除いた絵・写真・図がほとんど同じで、ページの1割以上を占める（見出しだけを替えた写真や図のスライド）
+    const gapOk = (i, j) => (titleA && titleA[i] && titleA[i] === titleB[j]) || shared(i, j) || mutual(i, j) || (picSame ? picSame(i, j) : false);
     const pts = [[-1, -1], ...pairs].sort((p, q) => p[0] - q[0]); pts.push([nA, nB]);
     for (let k = 0; k + 1 < pts.length; k++) {
       const ia = [], jb = [];
