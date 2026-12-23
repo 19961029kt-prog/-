@@ -429,11 +429,9 @@
     const used = new Set(), pairs = [];
     for (const sa of A.sheets) { const sb = B.sheets.find((s) => s.name === sa.name && !used.has(s)); if (sb) used.add(sb); pairs.push({ a: sa, b: sb || null }); }
     const restB = B.sheets.filter((s) => !used.has(s));
-    // 版5.34：名前が変わったシートの見つけ方は、版5.31と同じ（行の数が近く、中身の文字の似かたが0.5より大きい、いちばん似たシート）。
-    //   そのうえで、別の表だとはっきりわかる組（clearlyOther）だけを外し、次に似たシートを見る。迷うときは名前の変更とみる
     for (const p of pairs) if (!p.b && restB.length) {
       let best = -1, bs = 0.5;
-      restB.forEach((s, k) => { if (Math.abs(s.nRows - p.a.nRows) > Math.max(5, p.a.nRows * 0.5)) return; const sm = Z.similarity(sheetText(p.a), sheetText(s)); if (sm > bs && !clearlyOther(p.a, s)) { bs = sm; best = k; } });
+      restB.forEach((s, k) => { if (Math.abs(s.nRows - p.a.nRows) > Math.max(5, p.a.nRows * 0.5)) return; const sm = Z.similarity(sheetText(p.a), sheetText(s)); if (sm > bs) { bs = sm; best = k; } });
       if (best >= 0) { p.b = restB.splice(best, 1)[0]; p.renamed = true; }
     }
     for (const s of restB) pairs.push({ a: null, b: s });
@@ -463,31 +461,6 @@
     return { sheets, items: sheets.flatMap((s) => s.items) };
   };
   const norm0 = (opt) => Z.normalizer({ ws: (opt || {}).ws, width: (opt || {}).width, caseI: (opt || {}).caseI });
-  // 版5.34：別の表だとはっきりわかるか。次のどちらかのときだけ true（どちらでもなければ、名前の変更とみてよい）
-  //   1) 見出しの行（初めの5行のうち、文字の入ったセルがいちばん多い行）の文字が半分以上違い、全部のセルの値も半分近く以上違う（どちらも3行以上のシート）
-  //   2) 1回しか出てこない値（番号・品名・数・日付など）が3つ以上ある列が3つ以上あるのに、相手にもその半分以上がある列は1つ以下で、
-  //      1回しか出てこない値で相手にもあるものが、少ないほうの数の45%に届かない（番号の付け方だけ同じ、ひな形の行がいくつかだけ同じ、など）
-  //   値の少ない小さい表、同じ値がくり返す表、1列だけ残ってほかが全部変わった表は、どちらにも当たらないので外さない
-  function cellsOf(sh) { const out = []; for (const [k, x] of sh.cells) { const t = String(x.v == null ? '' : x.v).trim(); if (t) { const q = k.split(','); out.push([+q[0], +q[1], t]); } } return out; }
-  function headerSet(sh, cs) { const n = Math.min(5, sh.nRows), cnt = new Array(n).fill(0); for (const [r] of cs) if (r < n) cnt[r]++; let h = 0; for (let r = 1; r < n; r++) if (cnt[r] > cnt[h]) h = r; return new Set(cs.filter((c) => c[0] === h).map((c) => c[2])); }
-  function clearlyOther(a, b) {
-    const ca = cellsOf(a), cb = cellsOf(b);
-    const ma = new Map(), mb = new Map(); for (const c of ca) ma.set(c[2], (ma.get(c[2]) || 0) + 1); for (const c of cb) mb.set(c[2], (mb.get(c[2]) || 0) + 1);
-    let same = 0; for (const [t, v] of ma) same += Math.min(v, mb.get(t) || 0);
-    const ms = same / Math.max(ca.length, cb.length, 1);
-    if (a.nRows >= 3 && b.nRows >= 3) {
-      const ha = headerSet(a, ca), hb = headerSet(b, cb); let hs = 0; for (const t of ha) if (hb.has(t)) hs++;
-      const hov = ha.size || hb.size ? hs / Math.max(ha.size, hb.size) : 1;
-      if (hov <= 0.5 && ms <= 0.55) return true;
-    }
-    const ua = new Map(); for (const c of ca) if (ma.get(c[2]) === 1) ua.set(c[2], c[1]);
-    const ub = new Set(); for (const [t, v] of mb) if (v === 1) ub.add(t);
-    if (!ua.size || !ub.size) return false;
-    let inter = 0; const per = new Map();
-    for (const [t, c] of ua) { const q = per.get(c) || [0, 0]; q[0]++; if (ub.has(t)) { inter++; q[1]++; } per.set(c, q); }
-    const info = [...per.values()].filter((q) => q[0] >= 3), good = info.filter((q) => q[1] / q[0] >= 0.5);
-    return info.length >= 3 && good.length <= 1 && inter / Math.min(ua.size, ub.size) < 0.45;
-  }
   // 版5.32：シートの全部のセルの文字（行の順。空の行は飛ばす）。max 文字を超えるときは、行の切れ目で分ける
   function sheetChunks(sh, max) {
     const rows = [];
