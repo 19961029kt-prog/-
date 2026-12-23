@@ -431,7 +431,9 @@
     const restB = B.sheets.filter((s) => !used.has(s));
     for (const p of pairs) if (!p.b && restB.length) {
       let best = -1, bs = 0.5;
-      restB.forEach((s, k) => { if (Math.abs(s.nRows - p.a.nRows) > Math.max(5, p.a.nRows * 0.5)) return; const sm = Z.similarity(sheetText(p.a), sheetText(s)); if (sm > bs) { bs = sm; best = k; } });
+      // 版5.32：名前の変わったシートとみるのは、同じ行（全部のセルが同じ行）が4割以上あるか、中身の文字がとても似ている（0.8以上）とき。
+      //   同じ見出し・同じ形で中身の違うシートに替えたとき（消して足した）を、名前の変更と取り違えないため
+      restB.forEach((s, k) => { if (Math.abs(s.nRows - p.a.nRows) > Math.max(5, p.a.nRows * 0.5)) return; const sm = Z.similarity(sheetText(p.a), sheetText(s)); if (sm > bs && (sm >= 0.8 || rowShare(p.a, s) >= 0.4)) { bs = sm; best = k; } });
       if (best >= 0) { p.b = restB.splice(best, 1)[0]; p.renamed = true; }
     }
     for (const s of restB) pairs.push({ a: null, b: s });
@@ -443,15 +445,40 @@
     for (const p of pairs) if (p.a && p.b) { const cp = Z.sheetColPairs(p.a, p.b, opt); pre.set(p, cp); const m = Z.colMapOf(p.a, p.b, cp); if (m && !p.renamed) colMaps.set(norm0(opt)(p.a.name), m); }
     const opt2 = colMaps.size ? { ...opt, colMaps } : opt;
     const sheets = pairs.map((p) => {
-      if (p.a && p.b) { const r = Z.compareSheet(p.a, p.b, opt2, pre.get(p)); return { name: p.b.name, oldName: p.a.name, renamed: !!p.renamed, a: p.a, b: p.b, ...r, status: r.items.length ? 'changed' : (p.renamed ? 'renamed' : 'same') }; }
+      if (p.a && p.b) {
+        const r = Z.compareSheet(p.a, p.b, opt2, pre.get(p));
+        // 版5.32：シートの名前だけを変えたときも、一覧とCSVに1行出す（今までは見出しの札だけだった）
+        if (p.renamed) { r.items.unshift({ t: 'chg', label: 'シート名の変更', where: `シート「${p.a.name}」→「${p.b.name}」`, old: p.a.name, neu: p.b.name, ri: -1, ci: -1, ok: false, memo: '' }); r.items.forEach((it, i) => (it.no = i + 1)); }
+        return { name: p.b.name, oldName: p.a.name, renamed: !!p.renamed, a: p.a, b: p.b, ...r, status: r.items.length > (p.renamed ? 1 : 0) ? 'changed' : (p.renamed ? 'renamed' : 'same') };
+      }
       const s = p.a || p.b;
-      const it = { no: 1, t: p.a ? 'del' : 'ins', label: p.a ? 'シートの削除' : 'シートの追加', where: `シート「${s.name}」`, old: p.a ? sheetText(s, 80) : '', neu: p.b ? sheetText(s, 80) : '', ri: -1, ci: -1, ok: false, memo: '', sheet: s.name };
-      return { name: s.name, a: p.a, b: p.b, status: p.a ? 'removed' : 'added', items: [it], cols: [], rows: [] };
+      // 版5.32：消えた・増えたシートの中身は、切らずに全部入れる（行ごとにセルを ｜ でつなぎ、行と行は ／ でつなぐ）。
+      //   一覧は長いときたたむ（「全文を見る」）。CSVとレポートは全文。ExcelでCSVを開いたときの1つのセルの上限（32,767文字）を超えないよう、
+      //   3万文字を超えるシートだけ、行の切れ目で「（続き）」の行に分ける
+      const lab = p.a ? 'シートの削除' : 'シートの追加', parts = sheetChunks(s, 30000), size = `${s.nRows}行×${s.nCols}列`;
+      const items = parts.map((t, k) => ({ no: k + 1, t: p.a ? 'del' : 'ins', label: k ? `${lab}（続き${k + 1}/${parts.length}）` : lab, where: `シート「${s.name}」（${size}）`, old: p.a ? t : '', neu: p.b ? t : '', ri: -1, ci: -1, ok: false, memo: '', sheet: s.name, full: true }));
+      return { name: s.name, a: p.a, b: p.b, status: p.a ? 'removed' : 'added', items, cols: [], rows: [] };
     });
     let no = 0; for (const s of sheets) for (const it of s.items) { it.gno = ++no; it.sheet = s.name; }
     return { sheets, items: sheets.flatMap((s) => s.items) };
   };
   const norm0 = (opt) => Z.normalizer({ ws: (opt || {}).ws, width: (opt || {}).width, caseI: (opt || {}).caseI });
+  // 版5.32：シートの全部のセルの文字（行の順。空の行は飛ばす）。max 文字を超えるときは、行の切れ目で分ける
+  function sheetChunks(sh, max) {
+    const rows = [];
+    for (let r = 0; r < sh.nRows; r++) { const v = []; for (let c = 0; c < sh.nCols; c++) { const x = sh.cells.get(r + ',' + c); if (x && x.v !== '') v.push(x.v); else if (x && x.f) v.push(x.f); } if (v.length) rows.push(v.join(' ｜ ')); }
+    if (!rows.length) return ['（セルはありません）'];
+    const out = []; let cur = '';
+    for (const t of rows) { if (cur && cur.length + t.length + 3 > max) { out.push(cur); cur = ''; } cur = cur ? cur + ' ／ ' + t : t; }
+    out.push(cur); return out;
+  }
+  function rowShare(a, b) {
+    const rows = (sh) => { const m = new Map(); for (let r = 0; r < sh.nRows; r++) { const v = []; for (let c = 0; c < sh.nCols; c++) { const x = sh.cells.get(r + ',' + c); v.push(x ? x.v : ''); } const t = v.join('\u0001').replace(/\u0001+$/, ''); if (t) m.set(t, (m.get(t) || 0) + 1); } return m; };
+    const ma = rows(a), mb = rows(b); let same = 0, na = 0, nb = 0;
+    for (const v of ma.values()) na += v; for (const v of mb.values()) nb += v;
+    for (const [t, v] of ma) same += Math.min(v, mb.get(t) || 0);
+    return Math.max(na, nb) ? same / Math.max(na, nb) : 0;
+  }
   function sheetText(sh, max) { const v = []; for (const x of sh.cells.values()) { v.push(x.v); if (v.length > 400) break; } const s = v.join(' '); return max ? Z.clip(s, max) : s; }
 
   // ---------- スライド（PowerPoint）----------
