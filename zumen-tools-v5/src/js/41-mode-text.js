@@ -224,7 +224,10 @@
       const res = Z.compareBlocks(a.blocks, b.blocks, { ...o, reseg: true });
       Z.annotate(res, a.blocks, b.blocks, 'pdftext');   // 版5.17：種別・直前の見出し・一言（表示だけ。件数・CSV は変えない）
       const warn = [];
-      if (o.skipHf && (a.blocksRes.hidden || b.blocksRes.hidden)) warn.push(`ヘッダー・フッター・ページ番号と思われる行（旧版 ${a.blocksRes.hidden} 行・新版 ${b.blocksRes.hidden} 行）は比べていません。それらも比べたいときは「ヘッダー・フッター・ページ番号を除く」を外してください。`);
+      const hfA = a.blocksRes.hidden - (a.blocksRes.repHead || 0), hfB = b.blocksRes.hidden - (b.blocksRes.repHead || 0);
+      if (o.skipHf && (hfA || hfB)) warn.push(`ヘッダー・フッター・ページ番号と思われる行（旧版 ${hfA} 行・新版 ${hfB} 行）は比べていません。それらも比べたいときは「ヘッダー・フッター・ページ番号を除く」を外してください。`);
+      // 版5.18：ページごとに繰り返した表の見出し行
+      if (a.blocksRes.repHead || b.blocksRes.repHead) warn.push(`ページの頭で繰り返した表の見出し行（旧版 ${a.blocksRes.repHead || 0} 行・新版 ${b.blocksRes.repHead || 0} 行）は、2回目からは比べていません（最初の見出し行は比べています）。`);
       if (res.regrouped > 0) warn.push(`段落の区切り方だけが違う所や、1つの変更が段落のかけらに分かれた所は、まとめて1件にしています（まとめる前より ${res.regrouped} 件少なくなっています）。`);
       if (warn.length) P.showWarn(warn.join(' '));
       return res;

@@ -301,7 +301,7 @@
     const ka = A.slides.map((s) => slideKey(s, norm)), kb = B.slides.map((s) => slideKey(s, norm));
     const ga = ka.map(Z.bigrams), gb = kb.map(Z.bigrams);
     const pairs = Z.matchSlides(A.slides.length, B.slides.length, (i, j) => (ka[i] === kb[j] ? 1 : Z.simGrams(ga[i], gb[j], ka[i].length, kb[j].length)), 0.3);
-    const items = [];
+    const items = []; let omitted = 0;
     const slides = pairs.map((p, pi) => {
       const sa = p.a >= 0 ? A.slides[p.a] : null, sb = p.b >= 0 ? B.slides[p.b] : null;
       const its = [];
@@ -312,7 +312,8 @@
       else {
         if (p.moved) add({ t: 'mov', label: '順番の入れ替え', where: `旧 ${sname(sa)} → 新 ${sname(sb)}`, old: sa.title, neu: sb.title });
         if (sa.hidden !== sb.hidden) add({ t: 'chg', label: sb.hidden ? '非表示に変更' : '表示に変更', where: sname(sb), old: '', neu: '' });
-        for (const it of compareShapes(sa, sb, norm, tn, A, B)) add(it);
+        const shs = compareShapes(sa, sb, norm, tn, A, B); omitted += shs.omitted || 0;
+        for (const it of shs) add(it);
         const nd = Z.compareBlocks(sa.notes.map((t) => ({ text: t })), sb.notes.map((t) => ({ text: t })), opt);
         for (const it of nd.items) add({ t: it.t, label: `ノートの${it.label}`, where: `${sname(sb)}・ノート`, old: it.old, neu: it.neu, summary: it.summary });
       }
@@ -320,7 +321,7 @@
       for (const it of its) { it.no = items.length + 1; items.push(it); }
       return { a: sa, b: sb, moved: !!p.moved, label: where, items: its, status: !sa ? 'added' : !sb ? 'removed' : its.length ? 'changed' : 'same' };
     });
-    return { slides, items, W: B.W, H: B.H, WA: A.W, HA: A.H };
+    return { slides, items, W: B.W, H: B.H, WA: A.W, HA: A.H, omittedNum: omitted };
   };
   function compareShapes(sa, sb, norm, tn) {
     const out = [];
@@ -337,9 +338,20 @@
     const PH = { title: 'タイトル', ctrTitle: 'タイトル', subTitle: 'サブタイトル', body: '本文の枠', obj: '本文の枠', tbl: '表の枠', chart: 'グラフの枠', pic: '画像の枠', dt: '日付', ftr: 'フッター', sldNum: 'スライド番号' };
     const nm = (s) => (s.ph ? PH[s.ph] || '枠' : KIND[s.kind] || '図形') + (s.name && !s.ph ? `「${s.name}」` : '');
     const where = (s) => `スライド${sb.no}・${nm(s)}`;
+    out.omitted = 0;
     for (const [i, j] of pairs) {
       const x = A[i], y = B[j];
-      if (x.text.length || y.text.length) {
+      // 版5.18：スライド番号の枠で、番号がスライドの位置（旧の何枚目・新の何枚目）どおりに変わっただけなら、変更として数えない（数えなかった件数は画面に出す）
+      if (x.ph === 'sldNum' && y.ph === 'sldNum' && /^\s*\d{1,3}\s*$/.test(x.text.join('')) && /^\s*\d{1,3}\s*$/.test(y.text.join('')) && +x.text.join('') === sa.no && +y.text.join('') === sb.no) {
+        if (sa.no !== sb.no) out.omitted++;
+        continue;
+      }
+      // 版5.18：文字が1段落どうしの図形（「342」→「356」など）は、削除と追加に分けずに書き換え1件にする
+      if (x.text.length === 1 && y.text.length === 1 && norm(x.text[0]) !== norm(y.text[0]) && norm(x.text[0]) && norm(y.text[0])) {
+        const segs = Z.diffText(x.text[0], y.text[0], tn);
+        const same = sameRatio(segs), big = same < BIG_SAME;   // 7割の判定と内容の書き方は文章と同じ
+        out.push({ t: 'chg', label: `文字の${big ? BIG_LABEL : '書き換え'}`, big, where: where(y), old: x.text[0], neu: y.text[0], summary: (big ? `旧版と新版で同じ文字は${Math.round(same * 100)}%。別の段落の削除1件と追加1件が、同じ位置なので1件にまとまっているのかもしれません。` : '') + Z.segsSummary(segs), shA: i, shB: j, segs });
+      } else if (x.text.length || y.text.length) {
         const r = Z.compareBlocks(x.text.map((t) => ({ text: t })), y.text.map((t) => ({ text: t })), { ws: true, width: false });
         for (const it of r.items) out.push({ t: it.t, label: `文字の${it.label}`, where: where(y), old: it.old, neu: it.neu, summary: it.summary, shA: i, shB: j, segs: it.t === 'chg' ? Z.diffText(it.old, it.neu, tn) : null });
       }

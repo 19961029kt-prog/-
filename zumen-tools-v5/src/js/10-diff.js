@@ -233,6 +233,9 @@
       if (segs[k].t === 'eq') { k++; continue; }
       let d = '', n = '';
       while (k < segs.length && segs[k].t !== 'eq') { if (segs[k].t === 'del') d += segs[k].s; else n += segs[k].s; k++; }
+      // 版5.18：空白だけの違い（「空白・改行の違いは無視」を外したとき）は「「」を追加」と空に見えないように、空白と書く
+      const ws = (x) => x && !x.trim();
+      if (ws(d) || ws(n)) { if (!d.trim() && !n.trim()) { parts.push(d && n ? '空白の違い' : d ? '空白を削除' : '空白を追加'); continue; } }
       d = d.trim(); n = n.trim();
       parts.push(d && n ? `「${Z.clip(d, 24)}」→「${Z.clip(n, 24)}」` : d ? `「${Z.clip(d, 30)}」を削除` : `「${Z.clip(n, 30)}」を追加`);
     }

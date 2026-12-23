@@ -24,6 +24,7 @@
       if (prev) {
         const gap = it.x - (prev.x + prev.w);
         if (gap > l.h * 1.5) s += '  ';
+        else if (gap > l.h * 0.9 && !LATIN.test(s) && !LATIN0.test(it.str)) s += '　';   // 版5.18：和文どうしの間の1字分ほどの空き（用語と説明の間など）は、全角の空白1つにする（つなげて読まれないように）
         else if (gap > l.h * 0.22 && (LATIN.test(s) || LATIN0.test(it.str))) s += ' ';
       }
       s += it.str; prev = it;
@@ -115,7 +116,9 @@
     const h = Ls[0].h;
     const starts = (a) => { const x0 = Math.min(...a.map((l) => l.x0)); return a.filter((l) => l.x0 > x0 + h * 3).length / a.length; };
     if (starts(Ls) > 0.25 || starts(Rs) > 0.25) return false;   // 字下げ（1〜2字）より右から始まる行が多い＝列が2つ以上
-    const multi = (a) => a.filter((l) => l.segs.length >= 2).length / a.length;
+    // 版5.18：「地上子　軌道内に…」「2　本文」のように、短い語（6字まで）の後ろを空けて本文が続く行は、表の行ではなく用語の説明・項の番号なので数えない
+    const label = (l) => l.segs.length === 2 && l.segs[0].text.replace(/\s/g, '').length <= 6 && l.segs[1].text.length >= 6;
+    const multi = (a) => a.filter((l) => l.segs.length >= 2 && !label(l)).length / a.length;
     // 段の中の小さな表（版5.16）：区切りが2つ以上の行が、続いた1〜2か所のかたまり（2行以上）で、ほかに1区切りの本文の行が3行以上あれば、段の中の表と見なす
     //   （セルの中で折り返した1区切りの行が2行まではさまっていても、同じかたまりとする。かたまりは3か所まで）
     const tableInCol = (a) => {
@@ -128,7 +131,8 @@
     const okSide = (a) => multi(a) <= 0.15 || tableInCol(a);
     if (!okSide(Ls) || !okSide(Rs)) return false;   // 見出しなど、たまに隙間のある行はかまわない
     // 左の段は、多くの行（表の行を除く）が段の間の近くまで詰まっている
-    const prose = Ls.filter((l) => l.segs.length <= 1);
+    // （版5.18：段落の最後の行＝次の行が無い・間が開く・次の行が用語や番号から始まる行は、短くてよいので数えない。用語の説明が並ぶ段で、最後の短い行が多いため）
+    const prose = Ls.filter((l, k) => l.segs.length <= 1 && Ls[k + 1] && Ls[k + 1].segs.length <= 1 && Ls[k + 1].y - l.y < h * 1.9);
     const fillL = prose.filter((l) => l.x1 >= gx - h * 3).length / Math.max(1, prose.length);
     if (fillL < 0.5) return false;
     // 段落（表ならセル）の始まり：最初の行、前の行が右端より手前で終わっている行、行の間が開いた行、全角の空白で始まる行
@@ -175,6 +179,7 @@
     }
     const blocks = [];
     let hidden = 0, carry = null; // ページをまたぐ段落（前のページの最後の段落）
+    let tblHead = null, repHead = 0;   // 版5.18：表の見出し行（ページごとに繰り返す見出し行を比べないため）
     // 段落の始まりを1字下げる文書か（版5.10）：「。」で終わる短い行（段落の終わり）の次の行のうち、字下げしている行が多ければそう見なす。
     // そういう文書では、行末がちょうど「。」でも、次の行が字下げも見出しも無ければ同じ段落の続きとする
     const indentOf = (l, left) => /^[\u3000]/.test(l.text) || l.x0 >= left + l.h * 0.6;
@@ -216,9 +221,15 @@
         const box = { page: page.no, x: l.x0, y: l.top, w: l.x1 - l.x0, h: l.h * 1.15 };
         if (tableOf.has(l)) {   // 表の最初の行で、その表の行を全部出す。ページの頭で前のページの表の行の続きなら、その行につなぐ
           close(); carry = null;
-          for (const c of tableOf.get(l)) {
+          const rows0 = tableOf.get(l), nzT = (t) => (t || '').replace(/[\s\u3000]/g, '');
+          // 版5.18：ページの頭から始まる表の1行目が、前のページから続く表の見出し行と同じなら、ページごとに繰り返した見出し行なので比べない（「移動」と出ないように）
+          const last0 = blocks[blocks.length - 1];
+          const repeat = k <= 1 && tblHead && last0 && last0.table && last0.page === page.no - 1 && nzT(rows0[0].text) === nzT(tblHead);
+          if (repeat) { repHead++; hidden++; }
+          else if (!(k === 0 && last0 && last0.table && last0.page === page.no - 1)) tblHead = rows0[0].text;
+          for (const c of (repeat ? rows0.slice(1) : rows0)) {
             const last = blocks[blocks.length - 1];
-            if (k === 0 && c === tableOf.get(l)[0] && (c.cont || (last && last.full0)) && last && last.table && last.cells && last.page === page.no - 1) { blocks[blocks.length - 1] = mergeRow(last, c, l.h); continue; }
+            if (k === 0 && !repeat && c === tableOf.get(l)[0] && (c.cont || (last && last.full0)) && last && last.table && last.cells && last.page === page.no - 1) { blocks[blocks.length - 1] = mergeRow(last, c, l.h); continue; }
             blocks.push(c);
           }
           return;
@@ -261,7 +272,7 @@
       carry = blocks.length && lastLine && blocks[blocks.length - 1].boxes.some((x) => x.page === page.no) ? { b: blocks[blocks.length - 1], full: lastLine.x1 >= (lastLine.R || right) - lastLine.h * 2.2, last: lastLine, right: lastLine.R || right, left } : null;
     });
     for (const b of blocks) { b.loc = `p.${b.page}`; delete b.lines; delete b.x0f; delete b.x0c; delete b.hang; delete b.cells; delete b.cont; delete b.full0; }
-    return { blocks, hidden };
+    return { blocks, hidden, repHead };
   };
 
   // 表（版5.10）。戻り値：Map（表の最初の行 → 表の行ごとの段落の並び、'in:行の番号' → 表の中の行）
@@ -291,7 +302,9 @@
         // 列の間が狭くて1つの区切りになった行でも、文字のかたまりが今までの列の始まり2つ以上から始まるなら、表の行（版5.16）
         if (n.items && cols.length >= 2) {
           const starts = new Set(); let pvI = null;
-          for (const it of n.items) { const c = cols.findIndex((x) => Math.abs(x - it.x) <= n.h * 0.6); if (c >= 0 && (!pvI || it.x - (pvI.x + pvI.w) > n.h * 0.15 || c === 0)) starts.add(c); pvI = it; }
+          // （版5.18：和文と英数字の境目の小さなすき間（LibreOffice などで書体が切り替わる所、文字の高さの 0.4 倍まで）は、列の始まりと見なさない。「第　3条」のように条文が表の行になったため）
+          const sw = (a, b) => /[0-9A-Za-z０-９]$/.test(a.str) !== /^[0-9A-Za-z０-９]/.test(b.str);
+          for (const it of n.items) { const c = cols.findIndex((x) => Math.abs(x - it.x) <= n.h * 0.6); const g = pvI ? it.x - (pvI.x + pvI.w) : 0; if (c >= 0 && (!pvI || (g > n.h * 0.15 && !(sw(pvI, it) && g <= n.h * 0.4)) || c === 0)) starts.add(c); pvI = it; }
           if (starts.size >= 2 && Math.abs(n.x0 - cols[[...starts].sort((p, q) => p - q)[0]]) <= n.h * 0.6) { j++; continue; }
         }
         // 1区切りの行：列の境目をまたがない（ある列の始まりから次の列の始まりの手前まで）なら表の中
@@ -304,8 +317,24 @@
       }
       if (cols.length < 2 || j - i < 0) continue;
       const run = body.slice(i, j + 1);
+      // 版5.18：表の上の「別表1　駅別工事数量」のような題の行（2区切り）は、次の表の行と列の始まりが2つ以上そろわなければ、表に入れない（次の行から表を探し直す）
+      if (run.length >= 3 && run[0].segs.length === 2 && run[1].segs.length >= 3) {
+        const al = run[0].segs.filter((g) => run[1].segs.some((q) => Math.abs(q.x0 - g.x0) <= run[0].h * 1.5)).length;
+        if (al < 2) continue;
+      }
       // 箇条書き（版5.15）：区切りが2つある行がどれも「(1)」「・」などの記号＋本文なら、表ではなく箇条書き（記号の後ろを空けてあるだけ）
+      //   版5.18：「2」のように番号だけを置いて、間を空けて本文を書く項（Word の段落番号をPDFにしたもの）も、表ではない（本文が文で、2行目からは番号の下か左から始まる）
+      const itemNo = (l) => l.segs.length === 2 && /^[0-9０-９]{1,3}$/.test(l.segs[0].text.trim()) && l.segs[1].text.length >= 8;
       if (run.filter(multi).every((l) => l.segs.length === 2 && l.segs[0].text.length <= 6 && HEAD.test(l.segs[0].text) && HEAD.exec(l.segs[0].text)[0].trim().length === l.segs[0].text.trim().length)) { i = j; continue; }
+      if (run.filter(multi).every(itemNo) && run.some((l) => l.segs.length <= 1 && l.x0 < l.segs[0].x0 + 1 && l.x0 < run.find(itemNo).segs[1].x0 - l.h * 0.3) || run.filter(multi).every(itemNo) && run.filter(multi).every((l) => /[。．]$/.test(l.segs[1].text) || l.segs[1].x1 >= right - l.h * 2)) { i = j; continue; }
+      // 版5.18：用語の説明（「地上子　軌道内に設置し…」）のように、短い語＋間を空けて説明を書き、説明の2行目が語の下から始まって説明の列の始まりを越えて続くなら、表ではない（表のセルの折り返しは、列の境目を越えない）
+      {
+        const ms = run.filter(multi), lab = (l) => l.segs.length === 2 && l.segs[0].text.replace(/\s/g, '').length <= 6 && l.segs[1].text.length >= 6;
+        if (ms.length && ms.every(lab) && body.slice(i, j + 2).some((l, k) => k > 0 && l.segs.length <= 1 && ms.some((m) => Math.abs(l.x0 - m.segs[0].x0) <= l.h * 0.6 && l.x1 > m.segs[1].x0 + l.h * 2))) { i = j; continue; }
+      }
+      // 版5.18：表は、区切りが2つ以上の行のうち2行が、列の始まりを2つ以上そろえる（表題と日付のように、たまたま間の空いた行が並んだだけのものは表にしない）
+      const mrows = run.filter(multi), startsOf = (l) => new Set(l.segs.map((g) => cols.findIndex((c) => Math.abs(c - g.x0) <= l.h * 1.5)));
+      if (mrows.length >= 2 && mrows.length <= 3 && run.length <= 4 && !mrows.some((a, p) => mrows.some((b, q) => q > p && [...startsOf(a)].filter((x) => startsOf(b).has(x)).length >= 2))) { i = j; continue; }
       if (run.filter(multi).length < 2 && run.length < 2) continue;
       // 行（表の横の並び）の切れ目：行の間が広い所、または一番左の列に文字が出た所
       // セルの中の行の間（版5.16：文字の高さの 0.8 倍より狭い間は、セルの縦の位置のずれなので数えない）

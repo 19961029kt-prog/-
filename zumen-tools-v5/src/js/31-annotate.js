@@ -46,13 +46,16 @@
     blocks.forEach((b, i) => {
       const t = (b.text || '').trim(), L = nz(t).length;
       let k = '本文';
-      if (b.table || b.kind === 'row') k = '表';
+      // 版5.18：表に読まれた1セルだけの行でも、「第14条（提出書類）」のような条・章・節の見出しは見出しとする（表の直前の見出しが表に入ったとき）
+      if ((b.table || b.kind === 'row') && mode === 'pdftext' && !/[\u3000]/.test(t) && L <= 30 && !endS(t) && numLev(t) >= 0.5 && numLev(t) <= 3 && /^第/.test(t)) { k = '見出し'; lev[i] = numLev(t); }
+      else if (b.table || b.kind === 'row') k = '表';
       else if (b.kind === 'h') { k = '見出し'; lev[i] = b.level || 1; }
       else if (/^(［画像[^］]*］)+$/.test(nz(t))) k = '図・キャプション';
       else if (/caption|図表番号|キャプション/i.test(b.style || '') || (CAP.test(t) && L <= 80 && !/。.+/.test(t))) k = '図・キャプション';
       else if (NOTE.test(t)) k = '注記';
       else if (BULLET.test(t)) k = '箇条書き';
-      else if (mode === 'pdftext' && L <= 50 && !endS(t) && (big(b) || (numLev(t) && numLev(t) !== 1) || (numLev(t) === 1 && L <= 30 && (/^第/.test(t) || !listRun(i))))) {
+      // （版5.18：Word でも、見出しのスタイルを使わずに書いた「第3条（工期）」「1.1 測定」などの短い行は見出しとする）
+      else if ((mode === 'pdftext' || (mode === 'word' && b.kind !== 'row' && !b.style)) && L <= 50 && !endS(t) && (big(b) || (numLev(t) && numLev(t) !== 1) || (numLev(t) === 1 && L <= 30 && (/^第/.test(t) || !listRun(i))))) {
         k = '見出し'; lev[i] = numLev(t) || 0;
       } else if (b.list || LISTNO.test(t)) k = '箇条書き';
       kind[i] = k;
@@ -93,7 +96,7 @@
   // 一言：何が変わったか
   // 数値：算用数字と漢数字（「月一回」→「月二回」も数値の変更として示す）
   const NUM = `${DIG}〇一二三四五六七八九十百千万`;
-  const digits = (s) => s.match(new RegExp(`[${NUM}]+(?:[.．][${DIG}]+)?`, 'g')) || [];
+  const digits = (s) => s.match(new RegExp(`[${NUM}]+(?:[,，][${DIG}]{3})*(?:[.．][${DIG}]+)?`, 'g')) || [];
   const PUNCT = /^[\s\u3000、。，．,.・：:；;！!？?「」『』（）()［］[\]〔〕【】―ー\-－…‥"'”“’‘]+$/;
   function hunks(segs) {
     const out = []; let k = 0;
@@ -115,16 +118,17 @@
     if (it.t === 'del') { const s = kind === '本文' ? sentences(it.old) : 0; return { type: 'del', text: `${noun}が${one}削除${s > 1 ? `（${s}文）` : ''}` }; }
     if (it.t === 'mov') return { type: 'mov', text: `${noun}が移動${place ? `（${place}）` : ''}` };
     if (it.t !== 'chg' || !segs) return { type: 'other', text: '' };
-    if (it.big) return { type: 'big', text: `大きく書き換え（同じ文字は${Math.round((it.same ?? 0) * 100)}%）` };
     const H = hunks(segs).filter((h) => h.d || h.n);
     if (!H.length) return { type: 'ws', text: '空白だけの違い' };
+    const strip = (x) => x.replace(new RegExp(`[${NUM}.,．，]`, 'g'), '');
+    const isNum = (h) => h.d && h.n && digits(h.d).length && digits(h.n).length && strip(h.d) === strip(h.n);
+    // 版5.18：数字だけが変わった行は、文字数が少なくて「書き換え（大きく違う）」になっても、一言は数値の変更で示す（「合計 164 8,460 → 166 8,580」など）
+    if (it.big && !H.every(isNum)) return { type: 'big', text: `大きく書き換え（同じ文字は${Math.round((it.same ?? 0) * 100)}%）` };
     // 文の数え方：旧と新を「。」で文に分け、片方の文がもう片方にそのまま全部あれば、文の追加・削除（文字の合わせ方に左右されない）
     const so = sentList(it.old), sn = sentList(it.neu);
     const extraOf = (x, y) => { const m = new Map(); y.forEach((s) => m.set(s, (m.get(s) || 0) + 1)); const rest = []; for (const s of x) { if (m.get(s)) m.set(s, m.get(s) - 1); else rest.push(s); } return [...m.values()].some((v) => v > 0) ? null : rest; };
     if (so.length && sn.length > so.length) { const add = extraOf(sn, so); if (add && add.length && add.every((s) => s.length >= 6)) return { type: 'adds', text: `文が${add.length}文追加（「${Z.clip(add[0], 20)}」）` }; }
     if (sn.length && so.length > sn.length) { const del = extraOf(so, sn); if (del && del.length && del.every((s) => s.length >= 6)) return { type: 'dels', text: `文が${del.length}文削除（「${Z.clip(del[0], 20)}」）` }; }
-    const strip = (x) => x.replace(new RegExp(`[${NUM}.,．，]`, 'g'), '');
-    const isNum = (h) => h.d && h.n && digits(h.d).length && digits(h.n).length && strip(h.d) === strip(h.n);
     if (H.every(isNum)) {
       const pairs = H.map((h) => [digits(h.d).join('・'), digits(h.n).join('・')]);
       return { type: 'num', text: pairs.length === 1 ? `数値が ${pairs[0][0]} → ${pairs[0][1]} に変更` : `数値が${pairs.length}か所変更（${pairs.slice(0, 3).map((p) => `${p[0]} → ${p[1]}`).join('、')}${pairs.length > 3 ? ' ほか' : ''}）`, pairs };
