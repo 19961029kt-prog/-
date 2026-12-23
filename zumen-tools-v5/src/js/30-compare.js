@@ -189,14 +189,46 @@
     const ma = cnt(A), mb = cnt(B);
     return A.some((x, c) => x && ma.get(x) === 1 && mb.get(x) === 1 && B[c] !== x);
   }
-  Z.compareSheet = (sa, sb, opt) => {
+  // 版5.22：消した列と同じ位置に新しい列が入った（列の数も、ほかの見出しの位置も同じ）ときは、同じ位置どうしでも組にしない（列の削除＋列の追加）。
+  //   見分け方：見出しの文字が違い（旧の見出しは新のどこにもなく、新の見出しは旧のどこにもない）、しかも中身もほとんど違う（上から順に同じ値が半分未満、値の顔ぶれの重なりも半分未満）。
+  //   見出しの名前を変えただけなら中身は同じなので、今までどおり同じ列どうし（見出しの「値の変更」1件）
+  function splitReplaced(sa, sb, val, colPairs) {
+    const ha = headerRow(sa, val), hb = headerRow(sb, val); if (ha < 0 || hb < 0) return colPairs;
+    const hdr = (sh, h) => Array.from({ length: sh.nCols }, (_, c) => val(sh.cells.get(cellKey(h, c))));
+    const A = hdr(sa, ha), B = hdr(sb, hb), setA = new Set(A.filter(Boolean)), setB = new Set(B.filter(Boolean));
+    const n = Math.min(sa.nRows - ha - 1, sb.nRows - hb - 1, 300); if (n < 3) return colPairs;
+    const sig = (sh, h, c) => { const m = new Map(); for (let k = 0; k < n; k++) { const v = val(sh.cells.get(cellKey(h + 1 + k, c))); if (v !== '') m.set(v, (m.get(v) || 0) + 1); } return m; };
+    return colPairs.filter(([i, j]) => {
+      const x = A[i], y = B[j]; if (!x || !y || x === y || setB.has(x) || setA.has(y)) return true;
+      let e = 0; for (let k = 0; k < n; k++) if (val(sa.cells.get(cellKey(ha + 1 + k, i))) === val(sb.cells.get(cellKey(hb + 1 + k, j)))) e++;
+      return !(e / n < 0.5 && jacc(sig(sa, ha, i), sig(sb, hb, j)) < 0.5);
+    });
+  }
+  // 列の対応（列の数が違うときや見出しがずれたときは、見出しと中身で合わせる）
+  Z.sheetColPairs = (sa, sb, opt) => {
     opt = opt || {};
     const norm = Z.normalizer({ ws: opt.ws, width: opt.width, caseI: opt.caseI });
     const val = (x) => (x ? norm(x.v) : '');
-    // 1) 列の対応（列の数が違うときだけ、中身の似ている列どうしを合わせる）
     let colPairs;
     if ((sa.nCols === sb.nCols && !colsShifted(sa, sb, val)) || !opt.alignCols) colPairs = Array.from({ length: Math.min(sa.nCols, sb.nCols) }, (_, i) => [i, i]);
     else colPairs = alignColumns(sa, sb, val);
+    if (opt.alignCols) colPairs = splitReplaced(sa, sb, val, colPairs);
+    return colPairs;
+  };
+  // 列の対応が「同じ位置どうし」でないときだけ、旧の列 → 新の列の Map（消えた列は -1）
+  Z.colMapOf = (sa, sb, colPairs) => {
+    if (sa.nCols === sb.nCols && colPairs.length === sa.nCols && colPairs.every(([i, j]) => i === j)) return null;
+    const m = new Map(); for (let c = 0; c < sa.nCols; c++) m.set(c, -1); for (const [i, j] of colPairs) m.set(i, j); return m;
+  };
+  Z.compareSheet = (sa, sb, opt, pre) => {
+    opt = opt || {};
+    const norm = Z.normalizer({ ws: opt.ws, width: opt.width, caseI: opt.caseI });
+    const val = (x) => (x ? norm(x.v) : '');
+    // 1) 列の対応
+    const colPairs = pre || Z.sheetColPairs(sa, sb, opt);
+    // 版5.22：数式の列の参照を、列の対応で読み替えてから比べる（このシートと、ほかのシートの参照）
+    const selfMap = Z.colMapOf(sa, sb, colPairs), byMap = opt.colMaps || null;
+    const mapF = selfMap || (byMap && byMap.size) ? (f) => Z.mapFormulaCols(f, selfMap, byMap) : null;
     // 列の並び（両方にある列と、片方だけの列）
     const cols = []; let pi = 0, pj = 0;
     for (const [i, j] of colPairs.concat([[sa.nCols, sb.nCols]])) {
@@ -235,7 +267,7 @@
         if (c.o < 0 || c.n < 0) return; // 片方だけの列は列としてまとめて出す
         const vx = val(x), vy = val(y), fx = x ? x.f : '', fy = y ? y.f : '';
         // 数式は「自分のセルから見た相対位置」で比べる（行の挿入でずれただけなら同じ）
-        const fDiff = opt.formulas !== false && Z.relFormula(norm(fx), r.a, c.o) !== Z.relFormula(norm(fy), r.b, c.n);
+        const fDiff = opt.formulas !== false && (mapF ? Z.relFormula(mapF(norm(fx)), r.a, c.n) : Z.relFormula(norm(fx), r.a, c.o)) !== Z.relFormula(norm(fy), r.b, c.n);
         if (vx === vy && !fDiff) return;
         let label = '値の変更';
         if (fDiff && vx === vy) label = '数式の変更';
@@ -273,8 +305,12 @@
     // 新しいブックの順番に並べる（消えたシートは元の位置の近くに）
     const order = (p) => (p.b ? B.sheets.indexOf(p.b) : A.sheets.indexOf(p.a) - 0.5);
     pairs.sort((x, y) => order(x) - order(y));
+    // 版5.22：先に全部のシートの列の対応を出し、列の対応が同じ位置どうしでないシートは、ほかのシートの数式から参照されたときにも読み替える
+    const pre = new Map(), colMaps = new Map();
+    for (const p of pairs) if (p.a && p.b) { const cp = Z.sheetColPairs(p.a, p.b, opt); pre.set(p, cp); const m = Z.colMapOf(p.a, p.b, cp); if (m && !p.renamed) colMaps.set(norm0(opt)(p.a.name), m); }
+    const opt2 = colMaps.size ? { ...opt, colMaps } : opt;
     const sheets = pairs.map((p) => {
-      if (p.a && p.b) { const r = Z.compareSheet(p.a, p.b, opt); return { name: p.b.name, oldName: p.a.name, renamed: !!p.renamed, a: p.a, b: p.b, ...r, status: r.items.length ? 'changed' : (p.renamed ? 'renamed' : 'same') }; }
+      if (p.a && p.b) { const r = Z.compareSheet(p.a, p.b, opt2, pre.get(p)); return { name: p.b.name, oldName: p.a.name, renamed: !!p.renamed, a: p.a, b: p.b, ...r, status: r.items.length ? 'changed' : (p.renamed ? 'renamed' : 'same') }; }
       const s = p.a || p.b;
       const it = { no: 1, t: p.a ? 'del' : 'ins', label: p.a ? 'シートの削除' : 'シートの追加', where: `シート「${s.name}」`, old: p.a ? sheetText(s, 80) : '', neu: p.b ? sheetText(s, 80) : '', ri: -1, ci: -1, ok: false, memo: '', sheet: s.name };
       return { name: s.name, a: p.a, b: p.b, status: p.a ? 'removed' : 'added', items: [it], cols: [], rows: [] };
@@ -282,6 +318,7 @@
     let no = 0; for (const s of sheets) for (const it of s.items) { it.gno = ++no; it.sheet = s.name; }
     return { sheets, items: sheets.flatMap((s) => s.items) };
   };
+  const norm0 = (opt) => Z.normalizer({ ws: (opt || {}).ws, width: (opt || {}).width, caseI: (opt || {}).caseI });
   function sheetText(sh, max) { const v = []; for (const x of sh.cells.values()) { v.push(x.v); if (v.length > 400) break; } const s = v.join(' '); return max ? Z.clip(s, max) : s; }
 
   // ---------- スライド（PowerPoint）----------

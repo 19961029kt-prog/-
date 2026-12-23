@@ -45,6 +45,31 @@
     return out;
   };
 
+  // 版5.21→5.22：旧の数式の列の参照を、列の対応（旧の列 → 新の列）で新の位置に読み替える。列を足したり消したりして参照の列名だけが変わった数式を「同じ」とみなすため。
+  //   self＝このシートの対応（シート名なしの参照）、bySheet＝シート名 → 対応（「シート名!A1」の参照）。対応は Map（旧の列の番号 → 新の列の番号、消えた列は -1）。対応のない参照はそのまま
+  Z.mapFormulaCols = (f, self, bySheet) => {
+    if (!f || (!self && !(bySheet && bySheet.size))) return f;
+    const look = (ctx) => (ctx == null ? self : bySheet ? bySheet.get(ctx) : null);
+    const mc = (mp, letters) => { if (!mp) return letters; const k = mp.get(Z.colIndex(letters)); return k === undefined ? letters : k < 0 ? '#DEL' + letters : Z.colName(k); };
+    let out = '', i = 0, ctx = null;
+    const idc = /[A-Za-z0-9_.]/;
+    while (i < f.length) {
+      const rest = f.slice(i), prev = i ? f[i - 1] : '';
+      if (f[i] === '"') { const j = f.indexOf('"', i + 1); const e = j < 0 ? f.length : j + 1; out += f.slice(i, e); i = e; ctx = null; continue; }
+      let m = /^'((?:[^']|'')+)'!/.exec(rest) || (!idc.test(prev) && !/[^\x00-\x7f]/.test(prev) ? /^([^\s!"'(),:;=+\-*/&<>^%{}\[\]]+)!/.exec(rest) : null);
+      if (m) { out += m[0]; ctx = m[1].replace(/''/g, "'"); i += m[0].length; continue; }
+      if (!idc.test(prev)) {
+        m = /^(\$?)([A-Z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(])/.exec(rest);
+        if (m) { out += m[1] + mc(look(ctx), m[2]) + m[3] + m[4]; i += m[0].length; if (f[i] !== ':') ctx = null; continue; }
+        m = /^(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})(?![A-Za-z0-9_(])/.exec(rest);
+        if (m) { const mp = look(ctx); out += m[1] + mc(mp, m[2]) + ':' + m[3] + mc(mp, m[4]); i += m[0].length; ctx = null; continue; }
+      }
+      if (f[i] !== ':') ctx = null;
+      out += f[i++];
+    }
+    return out;
+  };
+
   // 日付の表示形式かどうか
   const DATE_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
   const isDateFmt = (code) => { const s = String(code || '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''); return /[ymdhs年月日]/i.test(s) && !/[#0]/.test(s.replace(/[ymdhs]/gi, '')); };
