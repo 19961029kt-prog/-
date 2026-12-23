@@ -3,6 +3,6 @@
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const code = ['00-core', '10-diff'].map((f) => fs.readFileSync(path.join(root, 'src/js', f + '.js'), 'utf8')).join('\n;\n');
-const out = process.argv[2] || path.join(root, 'dist', 'ratio-list_v5.28.html');
+const out = process.argv[2] || path.join(root, 'dist', 'ratio-list_v5.29.html');
 fs.writeFileSync(out, fs.readFileSync(path.join(root, 'tools/ratio-sheet/page.html'), 'utf8').replace('/*CODE*/', () => code));
 console.log('built', out);

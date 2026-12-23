@@ -14,6 +14,8 @@
     const norm = Z.normalizer(opt), tn = tokNorm(opt);
     const a = A.map((x) => ({ key: norm(x.text) })), b = B.map((x) => ({ key: norm(x.text) }));
     let rows = Z.diffBlocks(a, b, { moves: opt.moves !== false });
+    // 版5.29：Wordの表の行を一部だけ並べ替えたときは、中身が全部同じ段落・行を先に組にし直す（Excelと同じ。表の行が動いたときだけ）
+    if (opt.moves !== false && A.some((x) => x.kind === 'row')) { const pr = partialReorder(a, b); if (pr && pr.some((r) => r.t === 'mov' && r.a >= 0 && A[r.a].kind === 'row')) rows = pr; }
     // 段落の区切りの違いをまとめる（版5.15、文章のPDFだけ）：1つの変更が段落のかけらに割れたもの（分割）と、
     // 中身の同じ文章が段落の区切りの違いだけで変わったように見えたもの（区切りだけの違い）を、文字の並びで見直す
     if (opt.reseg && opt.ws) {
@@ -35,7 +37,7 @@
       const it = {
         no: items.length + 1, t: r.t, label: img ? '画像の差し替え' : big ? BIG_LABEL : LABEL[r.t], big, row: k, a: r.a, b: r.t === 'mov' ? r.moveTo : r.b,
         old: o ? o.text : '', neu: n ? n.text : '', oa: r.oa, ob: r.ob, parts: r.as || r.bs ? [(r.as || []).length, (r.bs || []).length] : null,
-        where: whereOf(o, n, r.t),
+        where: whereOf(o, n, r.moved ? 'movchg' : r.t), // 版5.29：動いて中身も変わった表の行は「旧の場所 → 新の場所」
         section: (n && n.section) || (o && o.section) || '',
         summary: img ? '画像が別のものに変わりました' : big ? `旧版と新版で同じ文字は${Math.round(same * 100)}%。別の段落の削除1件と追加1件が、同じ位置なので1件にまとまっているのかもしれません。` + Z.segsSummary(r.segs) : r.t === 'chg' ? Z.segsSummary(r.segs) : Z.clip((o || n).text.replace(/\s+/g, ' '), 60),
         ok: false, memo: '',
@@ -139,7 +141,7 @@
     if (o && n && (o.page || n.page)) return p(o) === p(n) ? p(o) : `旧${p(o)}→新${p(n)}`;
     if (o && o.page) return `旧${p(o)}`; if (n && n.page) return `新${p(n)}`;
     const l = (n || o).loc || '';
-    if (t === 'mov' && o && n && o.loc !== n.loc) return `${o.loc} → ${n.loc}`;
+    if ((t === 'mov' || t === 'movchg') && o && n && o.loc !== n.loc) return `${o.loc} → ${n.loc}`;
     return l;
   }
 
@@ -284,6 +286,65 @@
     const summary = `表の行の順番が変わりました。${order}${dataN}行のうち${moved}行の位置が変わっています。中身が同じ行は一覧に出さず、中身が変わった行（${nChg}行）と、追加（${nIns}行）・削除（${nDel}行）だけを出しています。`;
     return { rows, total: dataN + nIns + nDel, moved, oldOrder, newOrder, summary };
   }
+  // 版5.29：表の一部だけの並べ替え。中身が全部同じ行どうしを、順番を見ずに先に組にする（同じ中身が複数なら上から順に）。
+  //   組にした行のうち、順番どおりに並ぶいちばん長い列（最長増加部分列。長さが同じなら位置のずれが小さい列）から外れた行が「行の移動」。
+  //   移動した行がないときは null（今までどおり）。残りの行（中身が変わった行・追加・削除）は、背骨の行のあいだごとに、今までどおり似たものどうしで組にする
+  function partialReorder(ka, kb) {
+    const nA = ka.length, nB = kb.length; if (nA > 3000 || nB > 3000) return null;
+    const mA = new Int32Array(nA).fill(-1), mB = new Int32Array(nB).fill(-1);
+    const byKey = new Map(); for (let i = 0; i < nA; i++) { if (ka[i].key.replace(/\u0001/g, '') === '') continue; const l = byKey.get(ka[i].key); if (l) l.push(i); else byKey.set(ka[i].key, [i]); }
+    const ptr = new Map();
+    for (let j = 0; j < nB; j++) { const l = byKey.get(kb[j].key); if (!l) continue; const p = ptr.get(kb[j].key) || 0; if (p < l.length) { mA[l[p]] = j; mB[j] = l[p]; ptr.set(kb[j].key, p + 1); } }
+    const anc = []; for (let j = 0; j < nB; j++) if (mB[j] >= 0) anc.push([mB[j], j]);
+    const n = anc.length; if (n < 2 || n > 3000) return null;
+    const len = new Int32Array(n), cost = new Float64Array(n), prev = new Int32Array(n).fill(-1);
+    for (let x = 0; x < n; x++) {
+      len[x] = 1; cost[x] = Math.abs(anc[x][0] - anc[x][1]);
+      for (let y = 0; y < x; y++) if (anc[y][0] < anc[x][0]) { const l = len[y] + 1, c = cost[y] + Math.abs(anc[x][0] - anc[x][1]); if (l > len[x] || (l === len[x] && c < cost[x])) { len[x] = l; cost[x] = c; prev[x] = y; } }
+    }
+    let e = -1; for (let x = 0; x < n; x++) if (e < 0 || len[x] > len[e] || (len[x] === len[e] && cost[x] < cost[e])) e = x;
+    const bone = new Set(); for (let x = e; x >= 0; x = prev[x]) bone.add(x);
+    if (bone.size === n) return null;
+    const movA = new Map(), movB = new Map(); anc.forEach(([i, j], x) => { if (!bone.has(x)) { movA.set(i, j); movB.set(j, i); } });
+    const bones = anc.filter((_, x) => bone.has(x));
+    const rows = []; const pts = [[-1, -1], ...bones, [nA, nB]];
+    const movTo = new Map(); // 新の番号 → 移動してきた行
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const [a0, b0] = pts[k], [a1, b1] = pts[k + 1];
+      if (k > 0) rows.push({ t: 'eq', a: a0, b: b0 });
+      const ga = [], gb = [];
+      for (let i = a0 + 1; i < a1; i++) { if (movA.has(i)) rows.push({ t: 'mov', a: i, b: -1, moveTo: movA.get(i) }); else if (mA[i] < 0) ga.push(i); }
+      for (let j = b0 + 1; j < b1; j++) if (mB[j] < 0) gb.push(j);
+      const sub = ga.length || gb.length ? Z.diffBlocks(ga.map((i) => ka[i]), gb.map((j) => kb[j]), { pairThr: 0.3, moves: false }) : [];
+      // 新の側の移動してきた行は、新の順番の位置に置く
+      let si = 0;
+      const putMovesBefore = (jEnd) => { for (let j = b0 + 1; j < jEnd; j++) if (movB.has(j) && !movTo.has(j)) { const o = { t: 'mov', a: -1, b: j, moveFrom: movB.get(j) }; movTo.set(j, o); rows.push(o); } };
+      for (; si < sub.length; si++) {
+        const r = sub[si], a = r.a >= 0 ? ga[r.a] : -1, b = r.b >= 0 ? gb[r.b] : -1;
+        if (b >= 0) putMovesBefore(b);
+        rows.push({ t: r.t, a, b });
+      }
+      putMovesBefore(b1);
+    }
+    // 動いて中身も変わった行：残った削除と追加のうち、セル（3つ以上）の6割以上が同じで、お互いにいちばん似ている組は、1つの行の変更にする（新の位置に置く）
+    const cellsOf = (key) => key.split(/\u0001|｜/).map((x) => x.trim());
+    const dels = rows.filter((r) => r.t === 'del'), inss = rows.filter((r) => r.t === 'ins');
+    if (dels.length && inss.length && dels.length * inss.length <= 1e6) {
+      const sc = (r, q) => { const x = cellsOf(ka[r.a].key), y = cellsOf(kb[q.b].key); if (x.length < 3 || x.length !== y.length) return 0; let e = 0, u = 0; for (let t = 0; t < x.length; t++) if (x[t] !== '' || y[t] !== '') { u++; if (x[t] === y[t]) e++; } return u ? e / u : 0; };
+      const S = dels.map((r) => inss.map((q) => sc(r, q)));
+      const drop = new Set();
+      dels.forEach((r, x) => {
+        const row = S[x], best = Math.max(...row); if (best < 0.6) return;
+        const y = row.indexOf(best); if (row.filter((v) => v === best).length > 1) return;
+        const col = S.map((rr) => rr[y]); if (Math.max(...col) !== best || col.filter((v) => v === best).length > 1) return;
+        const q = inss[y]; q.t = 'chg'; q.a = r.a; q.moved = true; drop.add(r);
+      });
+      if (drop.size) { const kept = rows.filter((r) => !drop.has(r)); rows.length = 0; rows.push(...kept); }
+    }
+    const idx = new Map(rows.map((r, k) => [r, k]));
+    rows.forEach((r, k) => { if (r.t === 'mov' && r.a >= 0) { const q = movTo.get(r.moveTo); r.pairRow = idx.get(q); q.pairRow = k; } });
+    return rows;
+  }
   Z.compareSheet = (sa, sb, opt, pre) => {
     opt = opt || {};
     const norm = Z.normalizer({ ws: opt.ws, width: opt.width, caseI: opt.caseI });
@@ -311,6 +372,7 @@
     // 版5.23：行を全部（または大きく）並べ替えた表は、順番を見ずに中身で行を組にし直す（並べ替えは1行にまとめて知らせる）
     const reo = opt.alignRows === false ? null : reorderRows(sa, sb, shared, val, ka, kb);
     if (reo) rows = reo.rows;
+    else if (opt.alignRows !== false) { const pr = partialReorder(ka, kb); if (pr) rows = pr; }
     // 空の行どうし（キーが空）は「同じ」
     // 3) セルの比較
     const items = []; const cellMark = new Map(); // `${行の並びの番号},${列の並びの番号}` → 印
@@ -329,6 +391,8 @@
         if (r.a >= 0) { const it = push({ t: 'mov', label: '行の移動', where: `旧 ${r.a + 1}行目 → 新 ${r.moveTo + 1}行目`, old: rowText(sa, r.a), neu: rowText(sb, r.moveTo), ri, ci: -1 }); r.item = it; }
         return;
       }
+      // 版5.29：動いて中身も変わった行は、「行の移動」を1行出してから、変わったセルを出す
+      if (r.t === 'chg' && r.moved) push({ t: 'mov', label: '行の移動', where: `旧 ${r.a + 1}行目 → 新 ${r.b + 1}行目`, old: rowText(sa, r.a, true), neu: rowText(sb, r.b, true), ri, ci: -1, full: true });
       // eq・chg：同じ行どうしをセルごとに
       cols.forEach((c, ci) => {
         const x = c.o >= 0 ? sa.cells.get(cellKey(r.a, c.o)) : null, y = c.n >= 0 ? sb.cells.get(cellKey(r.b, c.n)) : null;
