@@ -497,7 +497,7 @@
       const lmean = ls.reduce((x, y) => x + y, 0) / ls.length;
       const ja = la.join(''), jb = lb.join(''), t = Z.simGrams(Z.bigrams(ja), Z.bigrams(jb), ja.length, jb.length);
       const pv = pic ? pic(p.a, p.b) : null; const sh = shape && pv ? shape(p.a, p.b) : null, ps = sh && typeof sh === 'object' ? sh.ps : sh, rb = sh && typeof sh === 'object' ? sh.rb : null;
-      const f = { a: p.a, b: p.b, na: la.length, nb: lb.length, ca: ja.length, cb: jb.length, lmean, t, pv, ps, rb };
+      const f = { a: p.a, b: p.b, na: la.length, nb: lb.length, ca: ja.length, cb: jb.length, lmean, t, pv, ps, rb, ba: ja.length - la[0].length, bb: jb.length - lb[0].length };
       const split = Z.splitDecide(f);
       if (Z._splitLog) Z._splitLog.push({ ...f, split });
       if (split) { out.push({ a: p.a, b: -1 }); out.push({ a: -1, b: p.b, split: true }); } else out.push(p);
@@ -516,7 +516,9 @@
     // 版5.37：形が合うだけでは、構図の似た別の写真（別の野原・別の料理など）も同じとみてしまうので、色の対応が場所ごとにそろっている
     //   （1次式から外れるマスが3%未満）ときだけ同じ写真とみる
     if (pv && pv.same < 0.5 && uDiff >= 0.03) return Z.picSameShape(f.ps, f.rb) ? Math.min(f.ca, f.cb) >= 30 : true;
-    if (uSame >= 0.15) return Math.min(f.ca, f.cb) >= 30;
+    // 版5.38：同じ絵が箱や表の枠だけのことがある（箱の形が同じ別のスライド）。見出しのほかに本文の行があり、本文がどちらも10文字以上あって
+    //   全部違うときも分ける。見出しだけ（1行だけ）のスライドや、本文がとても短いスライドは、今までどおり分けない
+    if (uSame >= 0.15) return Math.min(f.ca, f.cb) >= 30 || (f.na >= 2 && f.nb >= 2 && Math.min(f.ba, f.bb) >= 10);
     return f.na + f.nb >= 3 && Math.max(f.ca, f.cb) >= 10;
   };
   Z.matchSlidesAnchored = (nA, nB, sim, thr, keyA, keyB, vis, titleA, titleB, picSame) => {
