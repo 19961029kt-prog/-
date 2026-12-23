@@ -429,16 +429,13 @@
     const used = new Set(), pairs = [];
     for (const sa of A.sheets) { const sb = B.sheets.find((s) => s.name === sa.name && !used.has(s)); if (sb) used.add(sb); pairs.push({ a: sa, b: sb || null }); }
     const restB = B.sheets.filter((s) => !used.has(s));
-    // 版5.33：名前が変わったシートの見つけ方。どちらのシートでも1回しか出てこない値（番号・品名・数など、そのシートで1つきりの値）が、
-    //   相手にもどれだけあるか（少ないほうの数で割る＝ics）で見る。列を足す・消す・並べ替える、全部の行で数が変わる、行を足す・消すときも、
-    //   残った値が同じなので名前の変更とみる。見出しと形が同じで中身の違う表（番号の付け方だけ同じ、ひな形の行がいくつか同じ）は ics が低いので、削除と追加のまま。
-    //   名前の変更とみるのは ics 0.57以上、かつ同じ値が多いほうの数の45%以上のとき。1つきりの値がどちらかに5個未満（○×だけ、1けたの数字だけの表など）なら、
-    //   値では決められないので、全部のセルが同じ行が4割以上のときだけ。候補が何組かあるときは、ics の高い組から決める（renameScore）
-    const restA = pairs.filter((p) => !p.b);
-    const cand = [];
-    for (const p of restA) restB.forEach((s) => { if (Math.abs(s.nRows - p.a.nRows) > Math.max(5, p.a.nRows * 0.5)) return; const v = renameScore(p.a, s); if (v > 0) cand.push([v, p, s]); });
-    cand.sort((x, y) => y[0] - x[0]);
-    for (const [, p, s] of cand) { if (p.b || !restB.includes(s)) continue; p.b = s; p.renamed = true; restB.splice(restB.indexOf(s), 1); }
+    // 版5.34：名前が変わったシートの見つけ方は、版5.31と同じ（行の数が近く、中身の文字の似かたが0.5より大きい、いちばん似たシート）。
+    //   そのうえで、別の表だとはっきりわかる組（clearlyOther）だけを外し、次に似たシートを見る。迷うときは名前の変更とみる
+    for (const p of pairs) if (!p.b && restB.length) {
+      let best = -1, bs = 0.5;
+      restB.forEach((s, k) => { if (Math.abs(s.nRows - p.a.nRows) > Math.max(5, p.a.nRows * 0.5)) return; const sm = Z.similarity(sheetText(p.a), sheetText(s)); if (sm > bs && !clearlyOther(p.a, s)) { bs = sm; best = k; } });
+      if (best >= 0) { p.b = restB.splice(best, 1)[0]; p.renamed = true; }
+    }
     for (const s of restB) pairs.push({ a: null, b: s });
     // 新しいブックの順番に並べる（消えたシートは元の位置の近くに）
     const order = (p) => (p.b ? B.sheets.indexOf(p.b) : A.sheets.indexOf(p.a) - 0.5);
@@ -466,19 +463,30 @@
     return { sheets, items: sheets.flatMap((s) => s.items) };
   };
   const norm0 = (opt) => Z.normalizer({ ws: (opt || {}).ws, width: (opt || {}).width, caseI: (opt || {}).caseI });
-  // そのシートで1回しか出てこない値と、その値のある列
-  function uniqVals(sh) { const m = new Map(), col = new Map(); for (const [k, x] of sh.cells) { const t = String(x.v == null ? '' : x.v).trim(); if (t) { m.set(t, (m.get(t) || 0) + 1); col.set(t, +k.split(',')[1]); } } const u = new Map(); for (const [t, n] of m) if (n === 1) u.set(t, col.get(t)); return u; }
-  function renameScore(a, b) {
-    const ua = uniqVals(a), ub = uniqVals(b);
-    if (ua.size < 5 || ub.size < 5) { const r = rowShare(a, b); return r >= 0.4 ? r : 0; }
+  // 版5.34：別の表だとはっきりわかるか。次のどちらかのときだけ true（どちらでもなければ、名前の変更とみてよい）
+  //   1) 見出しの行（初めの5行のうち、文字の入ったセルがいちばん多い行）の文字が半分以上違い、全部のセルの値も半分近く以上違う（どちらも3行以上のシート）
+  //   2) 1回しか出てこない値（番号・品名・数・日付など）が3つ以上ある列が3つ以上あるのに、相手にもその半分以上がある列は1つ以下で、
+  //      1回しか出てこない値で相手にもあるものが、少ないほうの数の45%に届かない（番号の付け方だけ同じ、ひな形の行がいくつかだけ同じ、など）
+  //   値の少ない小さい表、同じ値がくり返す表、1列だけ残ってほかが全部変わった表は、どちらにも当たらないので外さない
+  function cellsOf(sh) { const out = []; for (const [k, x] of sh.cells) { const t = String(x.v == null ? '' : x.v).trim(); if (t) { const q = k.split(','); out.push([+q[0], +q[1], t]); } } return out; }
+  function headerSet(sh, cs) { const n = Math.min(5, sh.nRows), cnt = new Array(n).fill(0); for (const [r] of cs) if (r < n) cnt[r]++; let h = 0; for (let r = 1; r < n; r++) if (cnt[r] > cnt[h]) h = r; return new Set(cs.filter((c) => c[0] === h).map((c) => c[2])); }
+  function clearlyOther(a, b) {
+    const ca = cellsOf(a), cb = cellsOf(b);
+    const ma = new Map(), mb = new Map(); for (const c of ca) ma.set(c[2], (ma.get(c[2]) || 0) + 1); for (const c of cb) mb.set(c[2], (mb.get(c[2]) || 0) + 1);
+    let same = 0; for (const [t, v] of ma) same += Math.min(v, mb.get(t) || 0);
+    const ms = same / Math.max(ca.length, cb.length, 1);
+    if (a.nRows >= 3 && b.nRows >= 3) {
+      const ha = headerSet(a, ca), hb = headerSet(b, cb); let hs = 0; for (const t of ha) if (hb.has(t)) hs++;
+      const hov = ha.size || hb.size ? hs / Math.max(ha.size, hb.size) : 1;
+      if (hov <= 0.5 && ms <= 0.55) return true;
+    }
+    const ua = new Map(); for (const c of ca) if (ma.get(c[2]) === 1) ua.set(c[2], c[1]);
+    const ub = new Set(); for (const [t, v] of mb) if (v === 1) ub.add(t);
+    if (!ua.size || !ub.size) return false;
     let inter = 0; const per = new Map();
     for (const [t, c] of ua) { const q = per.get(c) || [0, 0]; q[0]++; if (ub.has(t)) { inter++; q[1]++; } per.set(c, q); }
-    const ics = inter / Math.min(ua.size, ub.size);
-    if (!(ics >= 0.57 && inter / Math.max(ua.size, ub.size) >= 0.45)) return 0;
-    // 1回しか出てこない値が3つ以上ある列（日付・番号・品名など）のうち、相手にも半分以上ある列が2つ以上（そういう列が1つしかないシートは1つ）。
-    //   日付や見る所の列だけが同じで、ほかの列が全部違う別の表（東の水車→西の水車など）を、名前の変更とみないため
     const info = [...per.values()].filter((q) => q[0] >= 3), good = info.filter((q) => q[1] / q[0] >= 0.5);
-    return good.length >= Math.min(2, info.length) ? ics : 0;
+    return info.length >= 3 && good.length <= 1 && inter / Math.min(ua.size, ub.size) < 0.45;
   }
   // 版5.32：シートの全部のセルの文字（行の順。空の行は飛ばす）。max 文字を超えるときは、行の切れ目で分ける
   function sheetChunks(sh, max) {
@@ -488,13 +496,6 @@
     const out = []; let cur = '';
     for (const t of rows) { if (cur && cur.length + t.length + 3 > max) { out.push(cur); cur = ''; } cur = cur ? cur + ' ／ ' + t : t; }
     out.push(cur); return out;
-  }
-  function rowShare(a, b) {
-    const rows = (sh) => { const m = new Map(); for (let r = 0; r < sh.nRows; r++) { const v = []; for (let c = 0; c < sh.nCols; c++) { const x = sh.cells.get(r + ',' + c); v.push(x ? x.v : ''); } const t = v.join('\u0001').replace(/\u0001+$/, ''); if (t) m.set(t, (m.get(t) || 0) + 1); } return m; };
-    const ma = rows(a), mb = rows(b); let same = 0, na = 0, nb = 0;
-    for (const v of ma.values()) na += v; for (const v of mb.values()) nb += v;
-    for (const [t, v] of ma) same += Math.min(v, mb.get(t) || 0);
-    return Math.max(na, nb) ? same / Math.max(na, nb) : 0;
   }
   function sheetText(sh, max) { const v = []; for (const x of sh.cells.values()) { v.push(x.v); if (v.length > 400) break; } const s = v.join(' '); return max ? Z.clip(s, max) : s; }
 
