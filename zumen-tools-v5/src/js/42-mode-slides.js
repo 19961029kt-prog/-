@@ -260,7 +260,7 @@
   // 線の破線（EMU で、線の太さの倍数）
   const DASH = { dash: [4, 3], sysDash: [3, 1], dot: [1, 1], sysDot: [1, 1], lgDash: [8, 3], dashDot: [4, 3, 1, 3], lgDashDot: [8, 3, 1, 3], sysDashDot: [3, 1, 1, 1] };
   // 1枚のスライドの図形を、SVG（塗り・輪郭・線）にする。文字・画像・印は上の層の枠に任せる
-  function shapeSvg(slide, W, H, small) {
+  function shapeSvg(slide, W, H, small, idp) {
     let out = '', defs = '';
     slide.shapes.forEach((sh, i) => {
       const st = sh.style, b = sh.box; if (!st || !b || sh.kind === 'pic') return;
@@ -279,7 +279,7 @@
       }
       let mk = '';
       if (lineG && line && (st.tail && st.tail !== 'none' || st.head && st.head !== 'none')) {
-        const id = `ah${i}_${Math.round(b.x) % 100000}`;
+        const id = `ah${idp || ''}${i}_${Math.round(b.x) % 100000}`;
         defs += `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="${line.hex}"/></marker>`;
         if (st.tail && st.tail !== 'none') mk += ` marker-end="url(#${id})"`;
         if (st.head && st.head !== 'none') mk += ` marker-start="url(#${id})"`;
@@ -300,7 +300,16 @@
   // スライドの絵：背景の色 → 図形の塗り・輪郭・線（SVG）→ 画像・文字と、変更の印の枠。marks：図形の番号 → 'ins'|'del'|'chg'
   function wire(model, slide, marks, small) {
     const W = model.W, H = model.H;
-    const shapes = slide.shapes.map((sh, i) => {
+    // 版5.19：レイアウト・マスターの図形（フッター・ロゴ・線など）を、スライドの図形の下に描く。押せない・印も付かない
+    const deco = slide.deco || [];
+    const decoHtml = deco.length ? wireShapes(model, deco, null, small, true) : '';
+    const shapes = wireShapes(model, slide.shapes, marks, small, false);
+    const bg = slide.bg ? `background:${slide.bg.hex};` : '';
+    return `<div class="wire" style="aspect-ratio:${W}/${H};container-type:inline-size;${bg}">${deco.length ? shapeSvg({ shapes: deco }, W, H, small, 'dk') : ''}${decoHtml}${shapeSvg(slide, W, H, small)}${shapes}</div>`;
+  }
+  function wireShapes(model, list, marks, small, isDeco) {
+    const W = model.W, H = model.H;
+    return list.map((sh, i) => {
       if (!sh.box) return '';
       const b = sh.box, st0 = sh.style;
       const line0 = st0 && (isLineGeom(st0.geom) || sh.kind === 'line');
@@ -342,9 +351,7 @@
         css += `justify-content:${st0.anchor === 'ctr' ? 'center' : st0.anchor === 'b' ? 'flex-end' : 'flex-start'};`;
       }
       return `<div class="sh${ttl ? ' ttl' : ''}${styled}${note ? ' hasnote' : ''}${mk}" data-sh="${i}" style="${st}font-size:${fs}cqw;${css}">${tx ? `<div class="t">${tx}</div>` : ''}${note ? `<div class="nodraw">${note}</div>` : ''}</div>`;
-    }).join('');
-    const bg = slide.bg ? `background:${slide.bg.hex};` : '';
-    return `<div class="wire" style="aspect-ratio:${W}/${H};container-type:inline-size;${bg}">${shapeSvg(slide, W, H, small)}${shapes}</div>`;
+    }).join('').replace(/ data-sh="\d+"/g, isDeco ? ' data-deco="1"' : '$&').replace(/class="sh/g, isDeco ? 'class="sh deco' : 'class="sh');
   }
   Z.modes.ppt = {
     mode: 'ppt', accept: '.pptx,.pptm',

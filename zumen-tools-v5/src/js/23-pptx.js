@@ -18,7 +18,7 @@
       if (!media[path]) { const b = zip.bytes(path); media[path] = { hash: b ? Z.hashBytes(b) : '?', path, bytes: b, ext: Z.extOf(path) }; }
       return media[path];
     };
-    const layoutCache = {};
+    const layoutCache = {}, decoCache = {};
     // 版5.18：画面の絵の色（テーマの色）。比べる中身には使わない
     const theme = readTheme();
     const slides = [];
@@ -136,23 +136,7 @@
         return s;
       }).filter((s) => s.trim() !== '');
     }
-    function readSlide(path, no) {
-      const x = Z.parseXml(zip.text(path));
-      const rels = Z.readRels(zip, path);
-      const layout = Object.values(rels).find((r) => r.type === 'slideLayout');
-      const ph = layout ? phPositions(layout.target) : { byIdx: {}, byType: {} };
-      const root = Z.all(x, 'sld')[0] || x;
-      const hidden = Z.attr(root, 'show') === '0';
-      const tree = Z.all(x, 'spTree')[0];
-      // 版5.18：背景の色（スライド → レイアウト → マスターの順）。画面の絵だけに使う
-      const bgOf = (doc) => { const bg = doc && Z.all(doc, 'bg')[0]; if (!bg) return undefined; const pr = Z.kid(bg, 'bgPr'); if (pr) return Z.kid(pr, 'noFill') ? null : colorOf(Z.kid(pr, 'solidFill') || (Z.kid(pr, 'gradFill') && Z.all(Z.kid(pr, 'gradFill'), 'gs')[0])); return colorOf(Z.kid(bg, 'bgRef')); };
-      let bg = bgOf(x);
-      if (bg === undefined && layout && zip.has(layout.target)) {
-        bg = bgOf(Z.parseXml(zip.text(layout.target)));
-        const ms = bg === undefined && Object.values(Z.readRels(zip, layout.target)).find((r) => r.type === 'slideMaster');
-        if (ms && zip.has(ms.target)) bg = bgOf(Z.parseXml(zip.text(ms.target)));
-      }
-      const shapes = [];
+    function walker(rels, ph, shapes) {
       const walk = (el, T, group) => {
         for (const c of el.c) {
           if (typeof c !== 'object') continue;
@@ -209,7 +193,46 @@
           shapes.push(sh);
         }
       };
+      return walk;
+    }
+    // レイアウト（とその親のマスター）の、プレースホルダーでない図形。マスター → レイアウトの順（下から上へ）
+    function treeDeco(path) {
+      const x = Z.parseXml(zip.text(path)), tree = Z.all(x, 'spTree')[0], out = [];
+      if (tree) walker(Z.readRels(zip, path), { byIdx: {}, byType: {} }, out)(tree, null, '');
+      return { x, shapes: out.filter((sh) => !sh.ph) };
+    }
+    function decoOf(lp) {
+      if (decoCache[lp]) return decoCache[lp];
+      const L = treeDeco(lp), root = Z.all(L.x, 'sldLayout')[0];
+      let M = [];
+      const ms = Object.values(Z.readRels(zip, lp)).find((r) => r.type === 'slideMaster');
+      if (ms && zip.has(ms.target) && !(root && Z.attr(root, 'showMasterSp') === '0')) M = treeDeco(ms.target).shapes;
+      return (decoCache[lp] = [...M, ...L.shapes]);
+    }
+    function readSlide(path, no) {
+      const x = Z.parseXml(zip.text(path));
+      const rels = Z.readRels(zip, path);
+      const layout = Object.values(rels).find((r) => r.type === 'slideLayout');
+      const ph = layout ? phPositions(layout.target) : { byIdx: {}, byType: {} };
+      const root = Z.all(x, 'sld')[0] || x;
+      const hidden = Z.attr(root, 'show') === '0';
+      const tree = Z.all(x, 'spTree')[0];
+      // 版5.18：背景の色（スライド → レイアウト → マスターの順）。画面の絵だけに使う
+      const bgOf = (doc) => { const bg = doc && Z.all(doc, 'bg')[0]; if (!bg) return undefined; const pr = Z.kid(bg, 'bgPr'); if (pr) return Z.kid(pr, 'noFill') ? null : colorOf(Z.kid(pr, 'solidFill') || (Z.kid(pr, 'gradFill') && Z.all(Z.kid(pr, 'gradFill'), 'gs')[0])); return colorOf(Z.kid(bg, 'bgRef')); };
+      let bg = bgOf(x);
+      if (bg === undefined && layout && zip.has(layout.target)) {
+        bg = bgOf(Z.parseXml(zip.text(layout.target)));
+        const ms = bg === undefined && Object.values(Z.readRels(zip, layout.target)).find((r) => r.type === 'slideMaster');
+        if (ms && zip.has(ms.target)) bg = bgOf(Z.parseXml(zip.text(ms.target)));
+      }
+      const shapes = [];
+      const walk = walker(rels, ph, shapes);
       if (tree) walk(tree, null, '');
+      // 版5.19：レイアウトとマスターに置いた図形・画像・文字（プレースホルダーは除く）。画面の絵だけに使い、比べる中身には入れない
+      //   スライドで「背景グラフィックを表示しない」（showMasterSp="0"）ならどちらも描かない。レイアウトで同じ指定なら、マスターの分だけ描かない
+      let deco = [];
+      const cSld0 = Z.all(x, 'sld')[0];
+      if (layout && zip.has(layout.target) && !(cSld0 && Z.attr(cSld0, 'showMasterSp') === '0')) deco = decoOf(layout.target);
       // ノート
       let notes = [];
       const nr = Object.values(rels).find((r) => r.type === 'notesSlide');
@@ -221,7 +244,7 @@
       }
       const titleSh = shapes.find((s) => s.ph === 'title' || s.ph === 'ctrTitle');
       const title = titleSh ? titleSh.text.join(' ') : (shapes.find((s) => s.text.length) || { text: [''] }).text[0];
-      return { no, hidden, bg: bg || null, title: title || '', shapes, notes, text: shapes.map((s) => s.text.join('\n')).filter(Boolean).join('\n') };
+      return { no, hidden, bg: bg || null, deco, title: title || '', shapes, notes, text: shapes.map((s) => s.text.join('\n')).filter(Boolean).join('\n') };
     }
   };
   Z.emuToCm = (v) => Math.round((v / EMU_CM) * 10) / 10;

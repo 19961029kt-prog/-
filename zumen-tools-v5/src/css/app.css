@@ -236,3 +236,5 @@
 .wire .sh.hasnote .t { flex: 0 0 auto; }
 .wire .sh.hasnote .nodraw { flex: 1 1 auto; height: auto; }
 .thumb .wire .nodraw, .sitem .wire .nodraw { min-height: 0; padding: 0; }
+/* 版5.19：レイアウト・マスターの図形（スライドの図形の下。押せない） */
+.wire .sh.deco { pointer-events: none; }
