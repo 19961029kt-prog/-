@@ -297,6 +297,17 @@
     else if (u && u.length > 4 && ((u[0] === 0xd7 && u[1] === 0xcd && u[2] === 0xc6 && u[3] === 0x9a) || (u[0] === 1 && u[1] === 0 && u[2] === 9 && u[3] === 0))) e = 'wmf';
     return e === 'emf' ? 'EMF形式' : e === 'wmf' ? 'WMF形式' : /^tiff?$/.test(e) ? 'TIFF形式' : e === 'wdp' || e === 'jxr' ? 'HD Photo形式' : e ? `${e.toUpperCase()}形式` : '';
   };
+  // 版5.20：旧と新で組になったスライドの、ひな形（レイアウト・マスター）の図形と、スライド自身で決めていない背景の色を比べる。
+  //   見た目の指紋（種類・形・位置と大きさ（1pt単位）・文字・画像の中身・塗りと線の色・切り抜き）が違うスライドを返す。比べる中身と件数には使わない
+  Z.templateSig = (s, noBg) => {
+    const pt = (v) => Math.round((v || 0) / 12700);
+    const shs = (s.deco || []).map((d) => [d.kind, d.style && d.style.geom, d.box ? [pt(d.box.x), pt(d.box.y), pt(d.box.w), pt(d.box.h), Math.round(d.box.rot || 0)] : null, d.text.join('\n'),
+      d.img ? d.img.hash : '', d.style && d.style.fill ? d.style.fill.hex : '', d.style && d.style.line ? d.style.line.hex : '', d.style && d.style.color ? d.style.color.hex : '', d.crop || '']);
+    return JSON.stringify([shs, noBg || s.bgOwn ? '' : (s.bg ? s.bg.hex : '')]);
+  };
+  // どちらかのスライドが背景の色を自分で決めているときは、背景の色はひな形の違いに数えない（スライド自身の変更なので）
+  Z.templateDiffers = (a, b) => { const nb = !!(a.bgOwn || b.bgOwn); return Z.templateSig(a, nb) !== Z.templateSig(b, nb); };
+  Z.templateDiff = (r) => r.slides.filter((s) => s.a && s.b && Z.templateDiffers(s.a, s.b));
   // スライドの絵：背景の色 → 図形の塗り・輪郭・線（SVG）→ 画像・文字と、変更の印の枠。marks：図形の番号 → 'ins'|'del'|'chg'
   function wire(model, slide, marks, small) {
     const W = model.W, H = model.H;
@@ -369,8 +380,14 @@
     },
     async compare(a, b, o, P) {
       const r = Z.comparePptx(a, b, o);
+      const warns = [];
       // 版5.18：スライド番号の枠で、番号がスライドの位置どおりにずれただけの所は数えない。黙って消さず、件数を出す
-      if (r.omittedNum && P) P.showWarn(`スライド番号がずれただけの所（${r.omittedNum} 枚）は、変更として数えていません（スライド番号の枠の数字が、そのスライドの位置どおりに変わったもの）。`);
+      if (r.omittedNum) warns.push(`スライド番号がずれただけの所（${r.omittedNum} 枚）は、変更として数えていません（スライド番号の枠の数字が、そのスライドの位置どおりに変わったもの）。`);
+      // 版5.20：ひな形（レイアウト・マスター）の図・文字・背景の色だけが変わった所は、変更の数にもCSVにも入れず、1行で知らせる
+      const tm = Z.templateDiff(r);
+      r.templateDiff = tm;
+      if (tm.length) warns.push(`スライドの共通のひな形（レイアウト・マスター）の図・文字・背景の色が、旧版と新版で違うスライドが ${tm.length} 枚あります（${tm.slice(0, 5).map((s) => s.label).join('・')}${tm.length > 5 ? ' ほか' : ''}）。変更の数には入れていません。画面の絵で確かめてください。`);
+      if (warns.length && P) P.showWarn(warns.join(' '));
       return r;
     },
     stats, view, noneNote: 'すべてのスライドで、文字・図形・画像・ノートの違いは見つかりませんでした',
@@ -391,7 +408,7 @@
       });
       svs.querySelectorAll('[data-sh]').forEach((el) => { el.style.cursor = 'pointer'; });
       const notes = (x) => (x && x.notes.length ? x.notes.join(' / ') : '');
-      P.el('snote').innerHTML = `枠の色：<b style="color:var(--added)">青＝追加</b>・<b style="color:var(--removed)">赤＝削除</b>・<b style="color:var(--box)">オレンジ＝変更</b>（クリックでその変更へ）。絵は配置の目安です。${notes(s.b) || notes(s.a) ? `<br>ノート：${esc(Z.clip(notes(s.b) || notes(s.a), 160))}` : ''}`;
+      P.el('snote').innerHTML = `枠の色：<b style="color:var(--added)">青＝追加</b>・<b style="color:var(--removed)">赤＝削除</b>・<b style="color:var(--box)">オレンジ＝変更</b>（クリックでその変更へ）。絵は配置の目安です。${s.a && s.b && Z.templateDiffers(s.a, s.b) ? '<br>このスライドは、ひな形（レイアウト・マスター）の図・文字・背景の色が旧版と違います（変更の数には入れていません）。' : ''}${notes(s.b) || notes(s.a) ? `<br>ノート：${esc(Z.clip(notes(s.b) || notes(s.a), 160))}` : ''}`;
     },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

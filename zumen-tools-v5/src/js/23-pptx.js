@@ -219,7 +219,7 @@
       const tree = Z.all(x, 'spTree')[0];
       // 版5.18：背景の色（スライド → レイアウト → マスターの順）。画面の絵だけに使う
       const bgOf = (doc) => { const bg = doc && Z.all(doc, 'bg')[0]; if (!bg) return undefined; const pr = Z.kid(bg, 'bgPr'); if (pr) return Z.kid(pr, 'noFill') ? null : colorOf(Z.kid(pr, 'solidFill') || (Z.kid(pr, 'gradFill') && Z.all(Z.kid(pr, 'gradFill'), 'gs')[0])); return colorOf(Z.kid(bg, 'bgRef')); };
-      let bg = bgOf(x);
+      let bg = bgOf(x); const bgOwn = bg !== undefined;
       if (bg === undefined && layout && zip.has(layout.target)) {
         bg = bgOf(Z.parseXml(zip.text(layout.target)));
         const ms = bg === undefined && Object.values(Z.readRels(zip, layout.target)).find((r) => r.type === 'slideMaster');
@@ -244,7 +244,7 @@
       }
       const titleSh = shapes.find((s) => s.ph === 'title' || s.ph === 'ctrTitle');
       const title = titleSh ? titleSh.text.join(' ') : (shapes.find((s) => s.text.length) || { text: [''] }).text[0];
-      return { no, hidden, bg: bg || null, deco, title: title || '', shapes, notes, text: shapes.map((s) => s.text.join('\n')).filter(Boolean).join('\n') };
+      return { no, hidden, bg: bg || null, bgOwn, deco, title: title || '', shapes, notes, text: shapes.map((s) => s.text.join('\n')).filter(Boolean).join('\n') };
     }
   };
   Z.emuToCm = (v) => Math.round((v / EMU_CM) * 10) / 10;
