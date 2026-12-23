@@ -220,6 +220,63 @@
     if (sa.nCols === sb.nCols && colPairs.length === sa.nCols && colPairs.every(([i, j]) => i === j)) return null;
     const m = new Map(); for (let c = 0; c < sa.nCols; c++) m.set(c, -1); for (const [i, j] of colPairs) m.set(i, j); return m;
   };
+  // 版5.23：行の並べ替え。順番を見ずに中身で行を組にする（1. 中身が全部同じ行どうし、同じ中身が複数なら上から順に 2. 残りは、同じ値のセルが半分以上ある行どうしを、似ている順に）。
+  //   組にした行のうち、順番どおりに並ぶいちばん長い列（最長増加部分列）から外れた行が「位置が変わった行」。それが5行以上かつ組にした行の3割以上なら、並べ替えた表とみなす。
+  //   そうでなければ null（今までどおり、上から順に合わせる。一部の行の移動は「行の移動」）
+  function reorderRows(sa, sb, shared, val, ka, kb) {
+    const nA = sa.nRows, nB = sb.nRows; if (nA < 6 || nB < 6 || !shared.length || nA > 3000 || nB > 3000) return null;
+    const mA = new Int32Array(nA).fill(-1), mB = new Int32Array(nB).fill(-1);
+    const byKey = new Map(); for (let i = 0; i < nA; i++) { const l = byKey.get(ka[i].key); if (l) l.push(i); else byKey.set(ka[i].key, [i]); }
+    const ptr = new Map();
+    for (let j = 0; j < nB; j++) { const l = byKey.get(kb[j].key); if (!l) continue; const p = ptr.get(kb[j].key) || 0; if (p < l.length) { mA[l[p]] = j; mB[j] = l[p]; ptr.set(kb[j].key, p + 1); } }
+    const ua = [], ub = []; for (let i = 0; i < nA; i++) if (mA[i] < 0) ua.push(i); for (let j = 0; j < nB; j++) if (mB[j] < 0) ub.push(j);
+    if (ua.length && ub.length && ua.length * ub.length <= 4e6) {
+      const cellsA = ua.map((i) => shared.map((c) => val(sa.cells.get(cellKey(i, c.o))))), cellsB = ub.map((j) => shared.map((c) => val(sb.cells.get(cellKey(j, c.n)))));
+      const cand = [];
+      ua.forEach((i, x) => ub.forEach((j, y) => {
+        let e = 0, u = 0; for (let k = 0; k < shared.length; k++) { const p = cellsA[x][k], q = cellsB[y][k]; if (p !== '' || q !== '') { u++; if (p === q) e++; } }
+        if (u && e / u >= 0.5) cand.push([e / u, Math.abs(i / nA - j / nB), i, j]);
+      }));
+      cand.sort((p, q) => q[0] - p[0] || p[1] - q[1]);
+      for (const [, , i, j] of cand) if (mA[i] < 0 && mB[j] < 0) { mA[i] = j; mB[j] = i; }
+    }
+    // 最長増加部分列（新の順に並べた旧の行番号）
+    const seq = []; for (let j = 0; j < nB; j++) if (mB[j] >= 0) seq.push(mB[j]);
+    const tails = []; for (const x of seq) { let lo = 0, hi = tails.length; while (lo < hi) { const m = (lo + hi) >> 1; if (tails[m] < x) lo = m + 1; else hi = m; } tails[lo] = x; }
+    const matched = seq.length, moved = matched - tails.length;
+    if (matched < 5 || moved < Math.max(5, matched * 0.3)) return null;
+    // 行の並び：新の順。消えた行は、旧で1つ上の行が新で置かれた所のすぐ後ろ
+    const rows = [], after = new Map();
+    for (let i = 0; i < nA; i++) if (mA[i] < 0) { let p = i - 1; while (p >= 0 && mA[p] < 0) p--; const at = p >= 0 ? mA[p] : -1; const l = after.get(at); if (l) l.push(i); else after.set(at, [i]); }
+    const putDel = (at) => { for (const i of after.get(at) || []) rows.push({ t: 'del', a: i, b: -1 }); };
+    putDel(-1);
+    for (let j = 0; j < nB; j++) { if (mB[j] >= 0) rows.push({ t: ka[mB[j]].key === kb[j].key ? 'eq' : 'chg', a: mB[j], b: j }); else rows.push({ t: 'ins', a: -1, b: j }); putDel(j); }
+    // 並び順の決まり：見出しの下の行が、ある列の小さい順（文字は辞書の順、数字は数の順）になっているか
+    const h = Math.max(headerRow(sa, val), headerRow(sb, val), 0);
+    const hdrName = (sh, c) => { const v = val(sh.cells.get(cellKey(Math.max(headerRow(sh, val), 0), c))); return v || Z.colName(c) + '列'; };
+    const sortedCols = (sh, side) => shared.filter((c) => {
+      const k = side === 'o' ? c.o : c.n; const vs = []; for (let r = h + 1; r < sh.nRows; r++) { const v = val(sh.cells.get(cellKey(r, k))); if (v !== '') vs.push(v); }
+      if (vs.length < 5 || new Set(vs).size < 3) return false;
+      for (let t = 1; t < vs.length; t++) if (vs[t - 1].localeCompare(vs[t], 'ja', { numeric: true }) > 0) return false; return true;
+    });
+    // 小さい順でなくても、ある列の同じ値どうしがひとかたまりに並んでいれば「〇〇ごと」
+    const groupedCols = (sh, side) => shared.filter((c) => {
+      const k = side === 'o' ? c.o : c.n; const vs = []; for (let r = h + 1; r < sh.nRows; r++) { const v = val(sh.cells.get(cellKey(r, k))); if (v !== '') vs.push(v); }
+      const d = new Set(vs).size; if (vs.length < 5 || d < 2 || d > vs.length / 3) return false;
+      let runs = 1; for (let t = 1; t < vs.length; t++) if (vs[t] !== vs[t - 1]) runs++; return runs === d;
+    });
+    const so = sortedCols(sa, 'o'), sn = sortedCols(sb, 'n');
+    const sn2 = sn.filter((c) => !so.includes(c));
+    const go = groupedCols(sa, 'o'), gn = groupedCols(sb, 'n').filter((c) => !go.includes(c) && !so.includes(c));
+    const oldOrder = so.length ? `旧版は「${hdrName(sa, so[0].o)}」の順` : '';
+    const newOrder = (sn2[0] || sn[0]) ? `新版は「${hdrName(sb, (sn2[0] || sn[0]).n)}」の順` : gn.length ? `新版は「${hdrName(sb, gn[0].n)}」ごとにまとめた順` : '';
+    let hdrN = 0; const hb = headerRow(sb, val); for (let j = 0; j <= hb; j++) if (mB[j] >= 0) hdrN++;
+    const dataN = matched - hdrN;
+    const nChg = rows.filter((r) => r.t === 'chg').length, nIns = rows.filter((r) => r.t === 'ins').length, nDel = rows.filter((r) => r.t === 'del').length;
+    const order = oldOrder && newOrder ? `${oldOrder}、${newOrder}に並んでいます。` : newOrder ? `${newOrder}に並んでいます。` : oldOrder ? `${oldOrder}でしたが、新版はその順ではありません。` : '';
+    const summary = `表の行の順番が変わりました。${order}${dataN}行のうち${moved}行の位置が変わっています。中身が同じ行は一覧に出さず、中身が変わった行（${nChg}行）と、追加（${nIns}行）・削除（${nDel}行）だけを出しています。`;
+    return { rows, total: dataN + nIns + nDel, moved, oldOrder, newOrder, summary };
+  }
   Z.compareSheet = (sa, sb, opt, pre) => {
     opt = opt || {};
     const norm = Z.normalizer({ ws: opt.ws, width: opt.width, caseI: opt.caseI });
@@ -244,6 +301,9 @@
     let rows;
     if (opt.alignRows === false) rows = Array.from({ length: Math.max(sa.nRows, sb.nRows) }, (_, r) => ({ t: 'pair', a: r < sa.nRows ? r : -1, b: r < sb.nRows ? r : -1 })).map((x) => (x.a < 0 ? { t: 'ins', a: -1, b: x.b } : x.b < 0 ? { t: 'del', a: x.a, b: -1 } : x));
     else rows = Z.diffBlocks(ka, kb, { pairThr: 0.3, moves: true, moveMin: 3 });
+    // 版5.23：行を全部（または大きく）並べ替えた表は、順番を見ずに中身で行を組にし直す（並べ替えは1行にまとめて知らせる）
+    const reo = opt.alignRows === false ? null : reorderRows(sa, sb, shared, val, ka, kb);
+    if (reo) rows = reo.rows;
     // 空の行どうし（キーが空）は「同じ」
     // 3) セルの比較
     const items = []; const cellMark = new Map(); // `${行の並びの番号},${列の並びの番号}` → 印
@@ -288,6 +348,7 @@
       if (!hdr || hdr.v === '') { const h = headerRow(sh, val); if (h > 0) hdr = sh.cells.get(cellKey(h, k)) || hdr; }
       push({ t: c.o >= 0 ? 'del' : 'ins', label: c.o >= 0 ? '列の削除' : '列の追加', where: `${c.o >= 0 ? '旧' : '新'} ${Z.colName(k)}列`, old: c.o >= 0 ? (hdr ? hdr.v : '') : '', neu: c.n >= 0 ? (hdr ? hdr.v : '') : '', ri: -1, ci });
     });
+    if (reo) push({ t: 'mov', label: '行の並べ替え', where: `表全体（見出しの下の${reo.total}行）`, old: reo.oldOrder, neu: reo.newOrder, summary: reo.summary, ri: 0, ci: -1, reorder: true });
     items.sort((p, q) => (p.ri < 0 ? 1e9 : p.ri) - (q.ri < 0 ? 1e9 : q.ri) || p.ci - q.ci); items.forEach((it, i) => (it.no = i + 1));
     return { cols, rows, items, cellMark };
   };

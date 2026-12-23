@@ -30,7 +30,7 @@ def sheet(ws, head, rows, widths, judge_col=None):
 
 # ---------- 1. ギャップ表 ----------
 ws = wb.active; ws.title = 'ギャップ表'
-head = ['観点', '項目', 'Bluebeam Revu（Compare Documents / Overlay Pages）', 'Adobe Acrobat（PDFを比較）', 'AutoCAD（DWG比較）', 'SABUN 版5.22', '判定', '差を埋める案・備考']
+head = ['観点', '項目', 'Bluebeam Revu（Compare Documents / Overlay Pages）', 'Adobe Acrobat（PDFを比較）', 'AutoCAD（DWG比較）', 'SABUN 版5.23', '判定', '差を埋める案・備考']
 G = [
  ['検出精度', '線・図形の追加と削除', '○ 差分を雲マークで囲む（Compare Documents）', '○ 図形・画像の違いを検出', '○ 図形（オブジェクト）単位で検出', '○ 図形の線を0.1mm以下の間隔の点にして比較。ダミー26組で全検出', '同等', ''],
  ['検出精度', '色だけの変更', '要確認', '要確認（書式の変更は主に文字向け）', '要確認（プロパティ変更の扱い）', '○「色変更」として別の種類で表示（版5.0から）', '強み', '公開情報では他社の扱いを確認できず'],
