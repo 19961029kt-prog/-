@@ -179,13 +179,23 @@
     } else gapPairs(0, sa.nCols, 0, sb.nCols, out);
     return out.sort((p, q) => p[0] - q[0]);
   }
+  // 版5.21：列の数が同じでも、同じ表で列の追加と削除が重なると（「耐用年数」を足して「型式」を消した、など）、見出しが別の位置へずれる。
+  //   旧の見出しの文字が、新では別の列にある（1つでも）なら、列の数が違うときと同じく列を合わせ直す。見出しの名前を変えただけ（位置は同じ）なら、今までどおり同じ位置どうし
+  function colsShifted(sa, sb, val) {
+    const ha = headerRow(sa, val), hb = headerRow(sb, val); if (ha < 0 || hb < 0) return false;
+    const hdr = (sh, h) => Array.from({ length: sh.nCols }, (_, c) => val(sh.cells.get(cellKey(h, c))));
+    const A = hdr(sa, ha), B = hdr(sb, hb);
+    const cnt = (xs) => xs.reduce((m, x) => (x ? m.set(x, (m.get(x) || 0) + 1) : m), new Map());
+    const ma = cnt(A), mb = cnt(B);
+    return A.some((x, c) => x && ma.get(x) === 1 && mb.get(x) === 1 && B[c] !== x);
+  }
   Z.compareSheet = (sa, sb, opt) => {
     opt = opt || {};
     const norm = Z.normalizer({ ws: opt.ws, width: opt.width, caseI: opt.caseI });
     const val = (x) => (x ? norm(x.v) : '');
     // 1) 列の対応（列の数が違うときだけ、中身の似ている列どうしを合わせる）
     let colPairs;
-    if (sa.nCols === sb.nCols || !opt.alignCols) colPairs = Array.from({ length: Math.min(sa.nCols, sb.nCols) }, (_, i) => [i, i]);
+    if ((sa.nCols === sb.nCols && !colsShifted(sa, sb, val)) || !opt.alignCols) colPairs = Array.from({ length: Math.min(sa.nCols, sb.nCols) }, (_, i) => [i, i]);
     else colPairs = alignColumns(sa, sb, val);
     // 列の並び（両方にある列と、片方だけの列）
     const cols = []; let pi = 0, pj = 0;
@@ -241,7 +251,9 @@
     cols.forEach((c, ci) => {
       if (c.o >= 0 && c.n >= 0) return;
       const sh = c.o >= 0 ? sa : sb, k = c.o >= 0 ? c.o : c.n;
-      const hdr = sh.cells.get(cellKey(0, k));
+      // 版5.21：1行目が空（表題の下に見出しがある表）なら、見出しの行の文字を出す
+      let hdr = sh.cells.get(cellKey(0, k));
+      if (!hdr || hdr.v === '') { const h = headerRow(sh, val); if (h > 0) hdr = sh.cells.get(cellKey(h, k)) || hdr; }
       push({ t: c.o >= 0 ? 'del' : 'ins', label: c.o >= 0 ? '列の削除' : '列の追加', where: `${c.o >= 0 ? '旧' : '新'} ${Z.colName(k)}列`, old: c.o >= 0 ? (hdr ? hdr.v : '') : '', neu: c.n >= 0 ? (hdr ? hdr.v : '') : '', ri: -1, ci });
     });
     items.sort((p, q) => (p.ri < 0 ? 1e9 : p.ri) - (q.ri < 0 ? 1e9 : q.ri) || p.ci - q.ci); items.forEach((it, i) => (it.no = i + 1));
