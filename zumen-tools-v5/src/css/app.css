@@ -71,6 +71,9 @@
 .dlist { max-height: 72vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
 .dlist table td { white-space: normal; }
 .dlist .sum { font-size: 12px; color: var(--muted); display: block; margin-top: 2px; word-break: break-all; }
+.dlist details.full { margin-top: 2px; }
+.dlist details.full summary { cursor: pointer; color: var(--accent, #0b57d0); font-size: 12px; }
+.dlist details.full span { display: block; margin-top: 2px; white-space: pre-wrap; color: var(--text, #1c2128); }
 .dlist tr.sel td { background: var(--surface-2); }
 .dlist tr.okrow td:not(.ckc) { opacity: .5; }
 .dlist .wh { font-size: 12px; color: var(--muted); }

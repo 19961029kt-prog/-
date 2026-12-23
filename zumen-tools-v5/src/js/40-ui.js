@@ -243,7 +243,9 @@
     const one = (it) => `<tr data-no="${it.no}" class="${it.ok ? 'okrow' : ''} ${P.sel === it ? 'sel' : ''}">
       <td class="ckc"><input type="checkbox" ${it.ok ? 'checked' : ''} title="確認済みにする" aria-label="確認済み"></td>
       <td><span class="chip ${it.t}">${esc(it.label)}</span> <b class="num">#${it.no}</b> ${opt.rowHtml ? opt.rowHtml(it) : `<span class="wh">${esc(it.where)}</span>
-        <span class="sum">${it.memo ? `<span class="memo">${esc(it.memo)}</span>` : ''}${esc(Z.clip(it.summary || [it.old, it.neu].filter(Boolean).join(' → '), 90))}</span>`}</td></tr>`;
+        <span class="sum">${it.memo ? `<span class="memo">${esc(it.memo)}</span>` : ''}${sumHtml(it)}</span>`}</td></tr>`;
+    // 版5.28：全文を持つ行（消えた・増えたスライド）は、長いとき初めの部分だけ出し、「全文を見る」で開ける
+    const sumHtml = (it) => { const s = it.summary || [it.old, it.neu].filter(Boolean).join(' → '); return it.full && s.length > 90 ? `${esc(Z.clip(s, 90))}<details class="full"><summary>全文を見る（${s.length}文字）</summary><span>${esc(s)}</span></details>` : esc(Z.clip(s, 90)); };
     const rows = opt.groups ? opt.groups.map((g) => `<tr class="grp"><td colspan="2">${esc(g.label)}<span>${g.items.length}件</span></td></tr>${g.items.map(one).join('')}`).join('') : items.map(one).join('');
     box.innerHTML = `<table><tbody>${rows}</tbody></table>`;
     box.querySelectorAll('tr[data-no]').forEach((tr) => {

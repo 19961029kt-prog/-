@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><title>SABUN 書き換えの同じ文字の割合の一覧（版5.12〜5.27用）</title>
+<html lang="ja"><head><meta charset="utf-8"><title>SABUN 書き換えの同じ文字の割合の一覧（版5.12〜5.28用）</title>
 <style>
 body{font-family:"Yu Gothic UI","Meiryo",sans-serif;margin:24px;color:#222;font-size:14px}
 h1{font-size:20px;margin:0 0 6px} p.lead{color:#555;margin:0 0 14px;max-width:900px;line-height:1.6}
@@ -11,7 +11,7 @@ button{padding:6px 14px;font-size:14px}select{font-size:13px}.note{color:#666;fo
 </style></head><body>
 <h1>SABUN　書き換えの「同じ文字の割合」の一覧</h1>
 <!-- 保存したCSVは「同じ文字の割合の一覧_記入用」のExcelの「一覧」シートに貼ると、「集計」シートに4区分×見たところの表が出る -->
-<p class="lead">SABUN（版5.12〜5.27）の「文章のPDF」または「Word」で保存した一覧（CSV）を選ぶと、「書き換え」の項目ごとに、旧と新で同じ文字の割合を出します。ツールは割合が<b>70%未満</b>のものを「書き換え（大きく違う）」と表示します。区切りを見直すときのために、<b>60〜80%</b>の項目に色を付けます。各行の「見たところ」を選んで、「一覧を保存（CSV）」を押してください。保存した一覧は、記入用のExcelの「一覧」シートの2行目から貼り付けると、「集計」シートに区分ごとの件数が出ます。ファイルはこのパソコンの中だけで読み、どこにも送りません。</p>
+<p class="lead">SABUN（版5.12〜5.28）の「文章のPDF」または「Word」で保存した一覧（CSV）を選ぶと、「書き換え」の項目ごとに、旧と新で同じ文字の割合を出します。ツールは割合が<b>70%未満</b>のものを「書き換え（大きく違う）」と表示します。区切りを見直すときのために、<b>60〜80%</b>の項目に色を付けます。各行の「見たところ」を選んで、「一覧を保存（CSV）」を押してください。保存した一覧は、記入用のExcelの「一覧」シートの2行目から貼り付けると、「集計」シートに区分ごとの件数が出ます。ファイルはこのパソコンの中だけで読み、どこにも送りません。</p>
 <div class="bar"><input type="file" id="f" accept=".csv"><label><input type="checkbox" id="only"> 60〜80%の項目だけ表示</label><label><input type="checkbox" id="txt"> 保存する一覧に旧・新の文も入れる</label><button id="save" disabled>一覧を保存（CSV）</button></div>
 <p class="note">保存する一覧には、ふだんは文を入れません（番号・場所・割合・文字数・見たところ・メモだけ）。文を入れると社内の文書の中身が一覧に入るので、渡す相手に注意してください。</p>
 <div class="st" id="st"></div>

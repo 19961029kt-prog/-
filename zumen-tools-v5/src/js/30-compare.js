@@ -319,11 +319,12 @@
       const x = ra >= 0 && ca >= 0 ? A1(ra, ca) : '', y = rb >= 0 && cb >= 0 ? A1(rb, cb) : '';
       return x && y ? (x === y ? x : `${x}→${y}`) : x ? `旧${x}` : `新${y}`;
     };
-    const rowText = (sh, r) => { const out = []; for (let c = 0; c < sh.nCols; c++) { const x = sh.cells.get(cellKey(r, c)); if (x && x.v !== '') out.push(x.v); } return Z.clip(out.join(' ｜ '), 80); };
+    // 版5.28：行の追加・削除は、行の文字を切らずに全部入れる（full）。行の移動は今までどおり初めの80文字
+    const rowText = (sh, r, full) => { const out = []; for (let c = 0; c < sh.nCols; c++) { const x = sh.cells.get(cellKey(r, c)); if (x && x.v !== '') out.push(x.v); } return full ? out.join(' ｜ ') : Z.clip(out.join(' ｜ '), 80); };
     const push = (it) => { it.no = items.length + 1; it.ok = false; it.memo = ''; it.sheet = sb.name || sa.name; items.push(it); return it; };
     rows.forEach((r, ri) => {
-      if (r.t === 'ins') { const it = push({ t: 'ins', label: '行の追加', where: `新 ${r.b + 1}行目`, old: '', neu: rowText(sb, r.b), ri, ci: -1 }); r.item = it; return; }
-      if (r.t === 'del') { const it = push({ t: 'del', label: '行の削除', where: `旧 ${r.a + 1}行目`, old: rowText(sa, r.a), neu: '', ri, ci: -1 }); r.item = it; return; }
+      if (r.t === 'ins') { const it = push({ t: 'ins', label: '行の追加', where: `新 ${r.b + 1}行目`, old: '', neu: rowText(sb, r.b, true), ri, ci: -1, full: true }); r.item = it; return; }
+      if (r.t === 'del') { const it = push({ t: 'del', label: '行の削除', where: `旧 ${r.a + 1}行目`, old: rowText(sa, r.a, true), neu: '', ri, ci: -1, full: true }); r.item = it; return; }
       if (r.t === 'mov') {
         if (r.a >= 0) { const it = push({ t: 'mov', label: '行の移動', where: `旧 ${r.a + 1}行目 → 新 ${r.moveTo + 1}行目`, old: rowText(sa, r.a), neu: rowText(sb, r.moveTo), ri, ci: -1 }); r.item = it; }
         return;
@@ -504,8 +505,10 @@
       const its = [];
       const add = (it) => { it.ok = false; it.memo = ''; it.pi = pi; its.push(it); };
       const sname = (s) => `スライド${s.no}`;
-      if (!sa) add({ t: 'ins', label: 'スライドの追加', where: `新 ${sname(sb)}`, old: '', neu: Z.clip(sb.title || sb.text, 80) });
-      else if (!sb) add({ t: 'del', label: 'スライドの削除', where: `旧 ${sname(sa)}`, old: Z.clip(sa.title || sa.text, 80), neu: '' });
+      // 版5.28：消えた・増えたスライドは、見出しだけでなく、比べている文字（図形・表・ノート）を全部入れる（一覧は長いときたたむ。CSVとレポートは全文）
+      const allText = (s) => [s.text.replace(/\n/g, ' '), s.notes && s.notes.length ? `ノート：${s.notes.join(' ')}` : ''].filter(Boolean).join(' ') || s.title;
+      if (!sa) add({ t: 'ins', label: 'スライドの追加', where: `新 ${sname(sb)}`, old: '', neu: allText(sb), full: true });
+      else if (!sb) add({ t: 'del', label: 'スライドの削除', where: `旧 ${sname(sa)}`, old: allText(sa), neu: '', full: true });
       else {
         if (p.moved) add({ t: 'mov', label: '順番の入れ替え', where: `旧 ${sname(sa)} → 新 ${sname(sb)}`, old: sa.title, neu: sb.title });
         if (sa.hidden !== sb.hidden) add({ t: 'chg', label: sb.hidden ? '非表示に変更' : '表示に変更', where: sname(sb), old: '', neu: '' });

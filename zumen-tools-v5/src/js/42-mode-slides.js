@@ -149,8 +149,9 @@
         const its = [];
         const add = (it) => { it.ok = false; it.memo = ''; it.pi = pi; its.push(it); };
         const name = (s) => `スライド${s.no}`;
-        if (!sa) add({ t: 'ins', label: 'スライドの追加', where: `新 ${name(sb)}`, old: '', neu: Z.clip(sb.text.replace(/\n/g, ' '), 80) });
-        else if (!sb) add({ t: 'del', label: 'スライドの削除', where: `旧 ${name(sa)}`, old: Z.clip(sa.text.replace(/\n/g, ' '), 80), neu: '' });
+        // 版5.28：消えた・増えたスライドの文字は、切らずに全部入れる（一覧は長いときたたむ。CSVとレポートは全文）
+        if (!sa) add({ t: 'ins', label: 'スライドの追加', where: `新 ${name(sb)}`, old: '', neu: sb.text.replace(/\n/g, ' '), full: true });
+        else if (!sb) add({ t: 'del', label: 'スライドの削除', where: `旧 ${name(sa)}`, old: sa.text.replace(/\n/g, ' '), neu: '', full: true });
         else {
           if (p.moved) add({ t: 'mov', label: '順番の入れ替え', where: `旧 ${name(sa)} → 新 ${name(sb)}`, old: sa.title, neu: sb.title });
           if (sa.pnum && sb.pnum && sa.pnum !== sb.pnum) omittedNum++;
