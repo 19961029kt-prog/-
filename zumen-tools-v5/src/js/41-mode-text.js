@@ -24,7 +24,8 @@
     render(res, P) {
       const body = P.el('body');
       const isPdf = P.cfg.mode === 'pdftext', isWord = P.cfg.mode === 'word';
-      if (isWord) { P.wv = P.wv || 'para'; P.kiji = P.kiji || {}; P.wo = null; }
+      // 版5.40：条の形の文書（第ｎ条が2つ以上）は、はじめは現改比較表で見せる。自分で切り替えたあとは、その見せ方のまま
+      if (isWord) { if (!P.wvUser) P.wv = Z.wordOut.isArticleDoc(P.models && P.models.a, P.models && P.models.b) ? 'kt' : 'para'; P.kiji = P.kiji || {}; P.wo = null; }
       body.innerHTML = `
         ${isWord ? `<div class="wo-bar">
           <div class="seg" role="group" aria-label="結果の見せ方">${[['para', '段落の比較'], ['kt', '現改比較表'], ['mk', '見え消し']].map(([v, l]) => `<button type="button" data-wv="${v}" aria-pressed="${P.wv === v}">${l}</button>`).join('')}</div>
@@ -53,7 +54,7 @@
       body.querySelector('[data-v="prev"]').onclick = () => ui.step(P, -1);
       body.querySelector('[data-v="next"]').onclick = () => ui.step(P, 1);
       if (isPdf) body.querySelector('[data-v="origin"]').onchange = (e) => { P.el('origin').classList.toggle('on', e.target.checked && !!P.sel); if (P.sel) showOrigin(P.sel, P); };
-      if (isWord) body.querySelectorAll('[data-wv]').forEach((b) => b.onclick = () => { P.wv = b.dataset.wv; body.querySelectorAll('[data-wv]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.wv === P.wv))); drawTable(res, P); if (P.sel) view.focus(P.sel, P); });
+      if (isWord) body.querySelectorAll('[data-wv]').forEach((b) => b.onclick = () => { P.wv = b.dataset.wv; P.wvUser = true; body.querySelectorAll('[data-wv]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.wv === P.wv))); drawTable(res, P); if (P.sel) view.focus(P.sel, P); });
       drawTable(res, P);
       drawTools(res, P); drawList(res, P);
       ui.updateProgress(P); ui.renderSel(P);

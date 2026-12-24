@@ -8,9 +8,22 @@
 
   // ---------- 文字の印（足した＝ins、消した＝del、そのまま＝eq） ----------
   //   画面の比較と同じ空白・全角半角の扱いで比べる。eq は { o: 旧の文字, n: 新の文字 } を持つ（空白だけの違いは片方が空）
+  //   文中の番号：かっこ付きの数字・カナ・英字、丸数字、第ｎ条・項・号・章・節（の2 も）
+  W.RE_NO = /([（(](?:[0-9０-９]{1,3}|[ア-ンｱ-ﾝ]|[a-zA-Zａ-ｚＡ-Ｚ])[）)]|[①-⑳]|第[0-9０-９一二三四五六七八九十百千]+[条項号章節款編](?:の[0-9０-９一二三四五六七八九十]+)?)/;
+  //   段落の先頭だけの番号：「1.」「２．」、空白が続く「ア」「イ」「2」（項の番号）
+  W.RE_LEAD = /^([\s\u3000]*)([0-9０-９]{1,3}[.．]|[ア-ン](?=[\s\u3000])|[0-9０-９]{1,3}(?=[\s\u3000]))/;
+  W.isNo = (t) => { const s = String(t || '').trim(); return !!s && (new RegExp('^' + W.RE_NO.source + '$').test(s) || /^([0-9０-９]{1,3}[.．]|[ア-ン]|[0-9０-９]{1,3})$/.test(s)); };
   W.marks = (oldS, newS, opt) => {
     const n = Z.normalizer(opt), tn = (t) => (/^[\s\u3000]+$/.test(t) ? (opt.ws ? '' : ' ') : n(t));
-    const tok = (x) => String(x || '').split(/(［画像[^］]*］)/).flatMap((y, i) => (i % 2 ? [y] : y ? Z.tokenize(y) : []));   // 画像の印は1つのまとまり
+    // 画像の印と、番号（（1）、（ア）、①、第7条、先頭の「1.」など）は1つのまとまりにして、変わったときは丸ごと消して丸ごと足す
+    const tok = (x) => String(x || '').split(/(［画像[^］]*］)/).flatMap((y, i) => {
+      if (i % 2) return [y];
+      if (!y) return [];
+      const out = []; let rest = y;
+      if (i === 0) { const m = W.RE_LEAD.exec(rest); if (m) { if (m[1]) out.push(...Z.tokenize(m[1])); out.push(m[2]); rest = rest.slice(m[0].length); } }
+      rest.split(W.RE_NO).forEach((z, j) => { if (j % 2) out.push(z); else if (z) out.push(...Z.tokenize(z)); });
+      return out;
+    });
     const ta = tok(oldS), tb = tok(newS);
     const ka = ta.map(tn), kb = tb.map(tn);
     const raw = [];
@@ -45,13 +58,14 @@
 
   // ---------- 段落の形（字下げ・そろえ方・文字の大きさ）----------
   const tw = (v) => (v == null || v === '' ? null : +v);
-  function paraForm(blk, doc) {
-    const x = blk && blk._x; const el = x && (x.el && x.el.n === 'p' ? x.el : null);
-    const f = { left: 0, first: 0, jc: '', sz: 0, b: false, lc: null };
-    if (!el) return f;
+  function paraForm(blk, doc) { const x = blk && blk._x; return paraFormEl(x && x.el && x.el.n === 'p' ? x.el : null, doc); }
+  // 段落の要素から：字下げ・そろえ方・文字の大きさ・行の間（スタイルと文書の既定から受け継ぐ値も見る）
+  function paraFormEl(el, doc) {
+    const f = { left: 0, first: 0, jc: '', sz: 0, b: false, lc: null, sp: {}, snap: true, grid: doc && doc.grid };
+    if (!el) { f.sz = (doc && doc.defStyle && doc.defStyle.sz) || (doc && doc.defSz) || 0; f.sp = { ...((doc && doc.defSp) || {}), ...((doc && doc.defStyle && doc.defStyle.sp) || {}) }; return f; }
     const ppr = Z.kid(el, 'pPr');
     const sid = Z.attr(Z.kid(ppr, 'pStyle'), 'val');
-    const st = doc && doc.styleInd && doc.styleInd[sid];
+    const st = (doc && doc.styleInd && (doc.styleInd[sid] || doc.defStyle)) || null;
     const ind = Z.kid(ppr, 'ind') || (st && st.ind) || null;
     if (ind) {
       const g = (k) => tw(Z.attr(ind, k));
@@ -63,12 +77,41 @@
     }
     const jc = Z.attr(Z.kid(ppr, 'jc'), 'val') || (st && st.jc) || '';
     f.jc = jc === 'center' ? 'center' : jc === 'right' || jc === 'end' ? 'right' : '';
-    const r1 = Z.all(el, 'r').find((r) => Z.kid(r, 't'));
-    const sz = r1 && Z.attr(Z.path(r1, 'rPr', 'sz'), 'val');
-    f.sz = sz ? +sz / 2 : (st && st.sz) || 0;
+    // 行の間：文書の既定 → スタイル（basedOn を含む）→ 段落の直の指定
+    f.sp = { ...((doc && doc.defSp) || {}), ...((st && st.sp) || {}), ...spOf(Z.kid(ppr, 'spacing')) };
+    const sg = Z.kid(ppr, 'snapToGrid'); f.snap = sg ? !/^(0|false|off)$/.test(Z.attr(sg, 'val') || '') : !(st && st.snap === false);
+    // 文字の大きさ：文字の直の指定 → 文字のスタイル → 段落のスタイル → 文書の既定。いちばん大きい字も覚える（行の高さに使う）
+    const runSz = (r) => { const v = Z.attr(Z.path(r, 'rPr', 'sz'), 'val'); if (v) return +v / 2; const cs = Z.attr(Z.path(r, 'rPr', 'rStyle'), 'val'); const c = cs && doc && doc.styleInd && doc.styleInd[cs]; return (c && c.sz) || (st && st.sz) || (doc && doc.defSz) || 0; };
+    const trs = Z.all(el, 'r').filter((r) => Z.kid(r, 't') && Z.textOf(Z.kid(r, 't')).trim());
+    const r1 = trs[0];
+    f.sz = r1 ? runSz(r1) : (st && st.sz) || (doc && doc.defSz) || 0;
+    f.maxSz = trs.reduce((m, r) => Math.max(m, runSz(r)), f.sz); f.runSz = runSz;
     f.b = !!(r1 && Z.path(r1, 'rPr', 'b') && Z.attr(Z.path(r1, 'rPr', 'b'), 'val') !== '0') || !!(st && st.b);
     return f;
   }
+  W.paraFormEl = paraFormEl;
+  const spOf = (e) => { const o = {}; if (!e) return o; for (const k of ['line', 'lineRule', 'before', 'after', 'beforeLines', 'afterLines']) { const v = Z.attr(e, k); if (v != null) o[k] = k === 'lineRule' ? v : +v; } return o; };
+  // 1行の高さ（pt）。size：その段落を描く字の大きさ。元の文書の行の間（倍数・固定値・最小値・行グリッド）にそう
+  //   字の上下が欠けたり、行が重なったりしないよう、字の大きさの 1.1 倍より狭くはしない
+  const NAT = 1.3;   // 「1行」の高さの目安（字の大きさに対して）
+  W.lineH = (f, size) => {
+    const sp = f.sp || {}, nat = size * NAT, rule = sp.lineRule || 'auto';
+    let h;
+    if (rule === 'exact' && sp.line) h = sp.line / 20;
+    else if (rule === 'atLeast' && sp.line) h = Math.max(sp.line / 20, nat);
+    else {
+      const mult = sp.line ? sp.line / 240 : 1, g = f.grid;
+      if (g && g.pitch && f.snap) h = g.pitch * mult * Math.max(1, Math.ceil(nat / g.pitch - 0.05)); else h = nat * mult;
+    }
+    return Math.max(h, size * 1.1);
+  };
+  // 段落の前と後の空き（pt）
+  W.paraGap = (f, size) => {
+    const sp = f.sp || {}, unit = (f.grid && f.grid.pitch) || size * NAT;
+    const b = sp.beforeLines != null ? sp.beforeLines / 100 * unit : (sp.before || 0) / 20;
+    const a = sp.afterLines != null ? sp.afterLines / 100 * unit : (sp.after || 0) / 20;
+    return { before: Math.min(b, 72), after: Math.min(a, 72) };
+  };
   // 字下げを文字の大きさ（pt）で：左・1行目（ぶら下げは負）
   W.indentPt = (f, sz) => {
     if (f.lc) {
@@ -122,6 +165,8 @@
   const reArt = new RegExp(`^[\\s\\u3000]*(第${NUM}条(?:の${NUM})*)`), reCap = /^[\s\u3000]*[（(][^（）()]{1,40}[）)][\s\u3000]*$/, reChap = new RegExp(`^[\\s\\u3000]*(第${NUM}[編章節款]|附[\\s\\u3000]*則)`);
   const txt = (e) => (e.b || e.a || {}).text || '';
   //   条の形の文書：変わらない条は「見出し（かっこ）」と「第ｎ条　～（略）～」だけにする。条の形でない文書：変わらない段落が2つ以上続く所を「～（略）～」1行にする
+  // 条の形の文書か（本文に「第ｎ条」で始まる段落が2つ以上）
+  W.isArticleDoc = (ma, mb) => [mb, ma].some((m) => m && m.blocks && m.blocks.filter((b) => b.kind !== 'row' && (!b._x || b._x.part === 'word/document.xml') && reArt.test(b.text)).length >= 2);
   W.fold = (E) => {
     const isArt = (e) => reArt.test(txt(e)), arts = E.filter(isArt).length;
     const out = [];
@@ -326,17 +371,27 @@
     for (const run of runs) { let r = Z.kid(run, 'rPr'); if (!r) { r = mk('w:rPr'); r.p = run; run.c.unshift(r); } setRpr(r, kind); if (kind === 'ins') redFrame(run); }
   }
   // 消えた段落を、取り消し線の段落としてつくる（旧の段落の形を写す。番号の設定・区切りは外す）
-  function struckPara(x) {
+  const PPR_ORDER = ['pStyle', 'keepNext', 'keepLines', 'pageBreakBefore', 'framePr', 'widowControl', 'numPr', 'suppressLineNumbers', 'pBdr', 'shd', 'tabs', 'suppressAutoHyphens', 'kinsoku', 'wordWrap', 'overflowPunct', 'topLinePunct', 'autoSpaceDE', 'autoSpaceDN', 'bidi', 'adjustRightInd', 'snapToGrid', 'spacing', 'ind', 'contextualSpacing', 'mirrorIndents', 'suppressOverlap', 'jc', 'textDirection', 'textAlignment', 'textboxTightWrap', 'outlineLvl', 'divId', 'cnfStyle', 'rPr', 'sectPr', 'pPrChange'];
+  const putIn = (parent, el, order) => { const at = order.indexOf(el.n); const k = parent.c.findIndex((y) => typeof y === 'object' && order.indexOf(y.n) > at); el.p = parent; if (k < 0) parent.c.push(el); else parent.c.splice(k, 0, el); };
+  // 消えた段落を、取り消し線の段落としてつくる。旧版の字の大きさと行の間を、スタイルから受け継いだ値も含めて直に書く
+  //   （新版のスタイルが旧版と違っても、周りと同じ大きさ・行の間になるように）
+  function struckPara(x, info) {
     const old = x.el, p = mk('w:p');
+    const f = info ? paraFormEl(old, info) : null;
     const ppr = Z.kid(old, 'pPr');
-    if (ppr) { const c = clone(ppr); c.c = c.c.filter((y) => typeof y !== 'object' || !['numPr', 'sectPr', 'pPrChange'].includes(y.n)); add(p, c); }
+    const c = ppr ? clone(ppr) : mk('w:pPr');
+    c.c = c.c.filter((y) => typeof y !== 'object' || !['numPr', 'sectPr', 'pPrChange'].includes(y.n));
+    if (f && !Z.kid(c, 'spacing')) { const sp = f.sp, at = {}; for (const k of ['before', 'after', 'beforeLines', 'afterLines', 'line', 'lineRule']) if (sp[k] != null) at['w:' + k] = String(sp[k]); if (Object.keys(at).length) putIn(c, mk('w:spacing', at), PPR_ORDER); }
+    if (c.c.length) add(p, c);
     for (const pc of x.rec) {
       if (!pc.s) continue;
-      for (const r of textRuns(pc.k === 'img' ? '［図］' : pc.s, rprOf(pc.run, 'del'))) add(p, r);
+      const rp = rprOf(pc.run, 'del');
+      if (f && pc.run && !Z.kid(rp, 'sz')) { const v = String(Math.round(f.runSz(pc.run) * 2)); putIn(rp, mk('w:sz', { 'w:val': v }), RPR_ORDER); putIn(rp, mk('w:szCs', { 'w:val': v }), RPR_ORDER); }
+      for (const r of textRuns(pc.k === 'img' ? '［図］' : pc.s, rp)) add(p, r);
     }
     return p;
   }
-  function struckRow(x) {
+  function struckRow(x, info) {
     const tr = clone(x.el);
     const tcs = Z.kids(tr, 'tc');
     tcs.forEach((tc, i) => {
@@ -345,7 +400,7 @@
       tc.c = []; keep.forEach((y) => add(tc, y));
       const paras = ci ? ci.paras : [];
       if (!paras.length) add(tc, mk('w:p'));
-      for (const pp of paras) add(tc, struckPara({ el: pp.el, rec: pp.rec }));
+      for (const pp of paras) add(tc, struckPara({ el: pp.el, rec: pp.rec }, info));
       if (ci && ci.nested) { const p = mk('w:p'); for (const r of textRuns('［表の中の表］', setRpr(mk('w:rPr'), 'del'))) add(p, r); add(tc, p); }
     });
     return tr;
@@ -364,7 +419,7 @@
   // ---------- 見え消し（改正後の .docx の写しに書き込む） ----------
   W.miekeshiDocx = (res, ma, mb, opt) => {
     const da = Z.parseDocx(ma.u8), db = Z.parseDocx(mb.u8);
-    const A = da.blocks, B = db.blocks, trees = db._doc.trees, notes = [];
+    const A = da.blocks, B = db.blocks, trees = db._doc.trees, notes = [], iA = W.docInfo(da);
     if (A.length !== ma.blocks.length || B.length !== mb.blocks.length || B.some((b, i) => b.text !== mb.blocks[i].text)) throw Z.userError('Wordの文書を読み直したら中身が変わっていました。ファイルを選び直してください。');
     // 元の文書で赤・橙っぽい色や取り消し線だった文字は、印と見分けられるように色を戻し、取り消し線をはずす（数を知らせる）
     let plainN = 0;
@@ -423,7 +478,7 @@
       if (r.t === 'chg') {
         if (b.kind === 'row') {
           const x = b._x;
-          if (a.cells.length !== b.cells.length) { markRowAll(x, 'ins'); const tr = struckRow(a._x); const par = x.el.p; par.c.splice(par.c.indexOf(x.el), 0, tr); tr.p = par; return; }
+          if (a.cells.length !== b.cells.length) { markRowAll(x, 'ins'); const tr = struckRow(a._x, iA); const par = x.el.p; par.c.splice(par.c.indexOf(x.el), 0, tr); tr.p = par; return; }
           b.cells.forEach((c, i) => {
             const ci = x.cells[i]; if (a.cells[i] === c) return;
             if (ci.nested) { notes.push(`${where(b)}：${i + 1}列目は表の中に表があるので、細かい印を付けていません`); return; }
@@ -442,7 +497,7 @@
     });
     dels.sort((x, y) => x.ai - y.ai).forEach(({ ai, a }) => {
       const isTr = a.kind === 'row';
-      if (!insertNear(ai, isTr ? struckRow(a._x) : struckPara(a._x), a, isTr)) notes.push(`${where(a)}：置き場所が見つからないので、見え消しに入れられませんでした`);
+      if (!insertNear(ai, isTr ? struckRow(a._x, iA) : struckPara(a._x, iA), a, isTr)) notes.push(`${where(a)}：置き場所が見つからないので、見え消しに入れられませんでした`);
     });
     // 入れられなかった変更は、文書の最後に書いて知らせる
     if (notes.length) {
@@ -477,6 +532,17 @@
     ci.paras.forEach((pp, i) => markPara(pp, per[i], notes, what));
   }
 
+  // ---------- 現改比較表の字の大きさと行の間 ----------
+  //   列が狭い（A4横の約4割）ので、元の大きさを少し縮める（見本は 10.5pt の文書を 10pt で並べている）。
+  //   0.95倍を0.5pt刻みにし、読めない小ささにしないよう 8pt より小さくせず、見出しも 11pt までにする
+  W.ktSize = (sz) => Math.min(11, Math.max(8, Math.round((sz || 10.5) * 0.95 * 2) / 2));
+  //   行の間は、元の行の高さを字の大きさの比で縮める。表の2つの列の高さをそろえるので、狭すぎ（1.2倍）・広すぎ（1.8倍）は抑える
+  W.ktLh = (f, s) => { const sz = f.sz || 10.5, orig = W.lineH(f, f.maxSz || sz); return Math.min(s * 1.8, Math.max(s * 1.2, orig * s / sz)); };
+  const formOf = (g, side, dA, dB) => {   // その段落（表なら最初の行の最初のセル）の形
+    const pick = (e) => (side === 'o' ? e.a : (e.b || e.a)), docOf = (e) => (side === 'o' || !e.b ? dA : dB);
+    if (g.t === 'table') { const e = g.rows.find((x) => pick(x)) || g.rows[0], rb = pick(e), cp = rb && rb._x && rb._x.cells && rb._x.cells[0] && rb._x.cells[0].paras[0]; return paraFormEl(cp ? cp.el : null, docOf(e)); }
+    return paraForm(pick(g), docOf(g));
+  };
   // ---------- 現改比較表（新しい .docx をつくる） ----------
   const FONT = { ascii: 'Century', eastAsia: 'ＭＳ 明朝', hAnsi: 'Century' };
   const rPrX = (kind, sz, no) => `<w:rPr><w:rFonts w:ascii="${FONT.ascii}" w:eastAsia="${FONT.eastAsia}" w:hAnsi="${FONT.hAnsi}"/>${kind === 'del' ? '<w:strike/>' : ''}${no ? '<w:noProof/>' : ''}${kind ? `<w:color w:val="${kind === 'ins' ? RED : ORANGE}"/>` : ''}<w:sz w:val="${sz * 2}"/><w:szCs w:val="${sz * 2}"/></w:rPr>`;
@@ -487,11 +553,11 @@
     const at = Object.entries(f.indEl.a).filter(([k]) => /^w:(left|start|hanging|firstLine|leftChars|startChars|hangingChars|firstLineChars)$/.test(k)).map(([k, v]) => ` ${k}="${xa(v)}"`).join('');
     return at ? `<w:ind${at}/>` : '';
   };
-  const paraX = (runs, blk, doc, sz, extra) => `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="300" w:lineRule="auto"/>${indX(blk, doc)}${extra || ''}</w:pPr>${runsX(runs, sz)}</w:p>`;
+  const paraX = (runs, blk, doc, sz, extra, lh) => `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${Math.round((lh || sz * 1.3) * 20)}" w:lineRule="atLeast"/>${indX(blk, doc)}${extra || ''}</w:pPr>${runsX(runs, sz)}</w:p>`;
   const cellX = (w, inner, hdr) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${hdr ? '<w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/></w:tcBorders><w:vAlign w:val="center"/>' : ''}</w:tcPr>${inner || '<w:p/>'}</w:tc>`;
-  const innerTblX = (rows, side, w, sz) => {
+  const innerTblX = (rows, side, w, sz, lh) => {
     const n = Math.max(1, ...rows.map((e) => (side === 'o' ? e.oldCells : e.newCells).length)), cw = Math.floor((w - 200) / n);
-    return `<w:tbl><w:tblPr><w:tblW w:w="${cw * n}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="57" w:type="dxa"/><w:right w:w="57" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${'<w:gridCol w:w="' + cw + '"/>'.repeat(n)}</w:tblGrid>${rows.map((e) => { const cs = side === 'o' ? e.oldCells : e.newCells; return `<w:tr>${Array.from({ length: n }, (_, i) => cellX(cw, paraX(cs[i] || [], null, null, sz))).join('')}</w:tr>`; }).join('')}</w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>`;
+    return `<w:tbl><w:tblPr><w:tblW w:w="${cw * n}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="57" w:type="dxa"/><w:right w:w="57" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${'<w:gridCol w:w="' + cw + '"/>'.repeat(n)}</w:tblGrid>${rows.map((e) => { const cs = side === 'o' ? e.oldCells : e.newCells; return `<w:tr>${Array.from({ length: n }, (_, i) => cellX(cw, paraX(cs[i] || [], null, null, sz, '', lh))).join('')}</w:tr>`; }).join('')}</w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>`;
   };
   W.kaiseiDocx = (G2, P, title) => {
     const dA = P.models.a.docInfo, dB = P.models.b.docInfo, sz = 10;
@@ -500,12 +566,13 @@
     const body = G2.map((g, i) => {
       const kj = (P.kiji && P.kiji[i]) || '';
       const kjX = kj ? kj.split('\n').map((l) => paraX(plain(l), null, null, 9)).join('') : '';
+      const fo = formOf(g, 'o', dA, dB), fn = formOf(g, 'n', dA, dB), so = W.ktSize(fo.sz), sn = W.ktSize(fn.sz), lo = W.ktLh(fo, so), ln = W.ktLh(fn, sn);
       if (g.t === 'table') {
-        return `<w:tr>${cellX(cw[0], g.rows.some((e) => e.a) ? innerTblX(g.rows, 'o', cw[0], sz) : '')}${cellX(cw[1], innerTblX(g.rows, 'n', cw[1], sz))}${cellX(cw[2], kjX)}</w:tr>`;
+        return `<w:tr>${cellX(cw[0], g.rows.some((e) => e.a) ? innerTblX(g.rows, 'o', cw[0], so, lo) : '')}${cellX(cw[1], innerTblX(g.rows, 'n', cw[1], sn, ln))}${cellX(cw[2], kjX)}</w:tr>`;
       }
       const sp = '<w:spacing w:before="0" w:after="0" w:line="300" w:lineRule="auto"/>';
       const lab = (blk) => { const t = W.whereText(blk); return t ? `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:rPr><w:color w:val="808080"/><w:sz w:val="16"/></w:rPr><w:t xml:space="preserve">〔${xe(t)}〕</w:t></w:r></w:p>` : ''; };
-      const o = g.oldRuns.length ? lab(g.a) + paraX(W.withNo(g.oldRuns, g.a, dA), g.a, dA, sz) : '', n = g.newRuns.length ? lab(g.b || g.a) + paraX(g.b ? W.withNo(g.newRuns, g.b, dB) : g.newRuns, g.b || g.a, g.b ? dB : dA, sz) : '';
+      const o = g.oldRuns.length ? lab(g.a) + paraX(W.withNo(g.oldRuns, g.a, dA), g.a, dA, so, '', lo) : '', n = g.newRuns.length ? lab(g.b || g.a) + paraX(g.b ? W.withNo(g.newRuns, g.b, dB) : g.newRuns, g.b || g.a, g.b ? dB : dA, sn, '', ln) : '';
       void sp;
       return `<w:tr>${cellX(cw[0], o)}${cellX(cw[1], n)}${cellX(cw[2], kjX)}</w:tr>`;
     }).join('');
@@ -598,21 +665,43 @@
     const info = { styleInd: {}, page: null, hasPageNo: false };
     const x = d && d._doc; if (!x) return info;
     const sx = x.zip.text('word/styles.xml');
+    info.defSz = 10.5; info.defSp = {};
     if (sx) {
       const root = Z.parseXml(sx);
       const dsz = Z.attr(Z.path(root, 'styles', 'docDefaults', 'rPrDefault', 'rPr', 'sz'), 'val');
-      info.defSz = dsz ? +dsz / 2 : 10.5;
+      info.defSz = dsz ? +dsz / 2 : 10;   // 既定の指定がないとき、Word は 10pt
+      info.defSp = spOf(Z.path(root, 'styles', 'docDefaults', 'pPrDefault', 'pPr', 'spacing'));
+      const raw = {}; let defId = null;
       for (const st of Z.all(root, 'style')) {
-        const id = Z.attr(st, 'styleId'), ppr = Z.kid(st, 'pPr'), rpr = Z.kid(st, 'rPr');
-        const sz = Z.attr(Z.kid(rpr, 'sz'), 'val');
-        info.styleInd[id] = { ind: Z.kid(ppr, 'ind'), jc: Z.attr(Z.kid(ppr, 'jc'), 'val'), sz: sz ? +sz / 2 : 0, b: !!Z.kid(rpr, 'b') };
+        const id = Z.attr(st, 'styleId'); raw[id] = st;
+        if (Z.attr(st, 'type') === 'paragraph' && /^(1|true|on)$/.test(Z.attr(st, 'default') || '')) defId = id;
       }
+      const res = {};
+      const get = (id, depth) => {
+        if (res[id]) return res[id];
+        const st = raw[id]; if (!st || depth > 10) return null;
+        const base = get(Z.attr(Z.kid(st, 'basedOn'), 'val'), depth + 1) || {};
+        const ppr = Z.kid(st, 'pPr'), rpr = Z.kid(st, 'rPr');
+        const sz = Z.attr(Z.kid(rpr, 'sz'), 'val'), b = Z.kid(rpr, 'b'), sg = Z.kid(ppr, 'snapToGrid');
+        return (res[id] = {
+          ind: Z.kid(ppr, 'ind') || base.ind || null,
+          jc: Z.attr(Z.kid(ppr, 'jc'), 'val') || base.jc || '',
+          sz: sz ? +sz / 2 : base.sz || 0,
+          b: b ? Z.attr(b, 'val') !== '0' : !!base.b,
+          sp: { ...(base.sp || {}), ...spOf(Z.kid(ppr, 'spacing')) },
+          snap: sg ? !/^(0|false|off)$/.test(Z.attr(sg, 'val') || '') : base.snap,
+        });
+      };
+      for (const id in raw) info.styleInd[id] = get(id, 0);
+      if (defId) info.defStyle = info.styleInd[defId];
     }
     const body = Z.path(x.trees['word/document.xml'], 'document', 'body');
     const sp = body && Z.kids(body, 'sectPr').pop();
     if (sp) {
       const g = (el, k) => +(Z.attr(el, k) || 0);
       const sz = Z.kid(sp, 'pgSz'), mar = Z.kid(sp, 'pgMar');
+      const dg = Z.kid(sp, 'docGrid'), gt = Z.attr(dg, 'type'), lp = +(Z.attr(dg, 'linePitch') || 0);
+      info.grid = (gt === 'lines' || gt === 'linesAndChars' || gt === 'snapToChars') && lp ? { pitch: lp / 20 } : null;
       info.page = { w: g(sz, 'w') || 11906, h: g(sz, 'h') || 16838, top: g(mar, 'top') || 1985, bottom: g(mar, 'bottom') || 1701, left: g(mar, 'left') || 1701, right: g(mar, 'right') || 1701, header: g(mar, 'header') || 851, footer: g(mar, 'footer') || 992 };
     }
     try { info.num = W.numLabels(x); } catch (e) { info.num = null; }
@@ -661,12 +750,14 @@
     return lines;
   }
   const COL = { ins: [1, 0, 0], del: [0.9, 0.58, 0], '': [0, 0, 0], gray: [0.5, 0.5, 0.5] };
+  // 行の箱（上の端 yTop、高さ lh）の中で、字が上下のまん中に来る字の下の線の位置
+  const baseY = (yTop, lh, size) => yTop - lh / 2 - size * 0.35;
   function drawLine(page, PDFLib, font, line, x, y, size) {
     let cx = x + line.x0;
     for (const p of line.parts) {
       const [r, g, b] = COL[p.k];
       page.drawText(p.s, { x: cx, y, size, font, color: PDFLib.rgb(r, g, b) });
-      if (p.k === 'del') page.drawLine({ start: { x: cx, y: y + size * 0.32 }, end: { x: cx + p.w, y: y + size * 0.32 }, thickness: 0.6, color: PDFLib.rgb(r, g, b) });
+      if (p.k === 'del') page.drawLine({ start: { x: cx, y: y + size * 0.32 }, end: { x: cx + p.w, y: y + size * 0.32 }, thickness: Math.max(0.4, Math.min(0.8, size * 0.055)), color: PDFLib.rgb(r, g, b) });
       cx += p.w;
     }
   }
@@ -703,9 +794,9 @@
     };
     newPage();
     const bottom = M;
-    const cellLines = (g, i) => {
+    const cellLines = (g, i, size) => {
       const w = cw[i] - 2 * pad;
-      if (i === 2) { const kj = (P.kiji && P.kiji[G2.indexOf(g)]) || ''; return kj ? kj.split('\n').flatMap((l) => layoutRuns(plain(l), font, size - 1, w, 0)) : []; }
+      if (i === 2) { const kj = (P.kiji && P.kiji[G2.indexOf(g)]) || ''; return kj ? kj.split('\n').flatMap((l) => layoutRuns(plain(l), font, 8.5, w, 0)) : []; }
       if (g.t === 'table') {
         const rows = i === 0 ? (g.rows.some((e) => e.a) ? g.rows : []) : g.rows;
         const out = [];
@@ -724,24 +815,27 @@
       return (lab ? layoutRuns([{ s: `〔${lab}〕`, k: 'gray' }], font, size - 2, w, 0) : []).concat(paraLines(i === 0 ? W.withNo(runs, g.a, dA) : g.b ? W.withNo(runs, g.b, dB) : runs, blk, doc, font, size, w));
     };
     for (const g of G2) {
-      const L = [0, 1, 2].map((i) => cellLines(g, i));
+      // その段落の大きさと行の間（2つの列の行をそろえるので、新の側（無ければ旧の側）の形を使う）
+      const fg = g.b || (g.t === 'table' && g.rows.some((e) => e.b)) ? formOf(g, 'n', dA, dB) : formOf(g, 'o', dA, dB);
+      const size = W.ktSize(fg.sz), lh = W.ktLh(fg, size);
+      const L = [0, 1, 2].map((i) => cellLines(g, i, size));
       const n = Math.max(1, ...L.map((l) => l.length));
       for (let k = 0; k < n; k++) {
         if (y - lh < bottom) newPage();
         for (let i = 0; i < 3; i++) {
           const l = L[i][k]; if (!l) continue;
-          const bx = cx[i] + pad, by = y - size;
+          const bx = cx[i] + pad, by = baseY(y, lh, size);
           if (l.grid) { // 表の行
             l.grid.forEach((ln, j) => { if (ln) drawLine(page, PDFLib, font, ln, bx + j * l.w1 + 2, by, size); });
             const x0 = bx, x1 = bx + l.w1 * l.n;
             for (let j = 0; j <= l.n; j++) page.drawLine({ start: { x: x0 + j * l.w1, y: y + 1 }, end: { x: x0 + j * l.w1, y: y - lh + 1 }, thickness: 0.4 });
             if (l.first) page.drawLine({ start: { x: x0, y: y + 1 }, end: { x: x1, y: y + 1 }, thickness: 0.4 });
             if (l.last) page.drawLine({ start: { x: x0, y: y - lh + 1 }, end: { x: x1, y: y - lh + 1 }, thickness: 0.4 });
-          } else drawLine(page, PDFLib, font, l, bx, by, i === 2 ? size - 1 : size);
+          } else drawLine(page, PDFLib, font, l, bx, i === 2 ? baseY(y, lh, 8.5) : by, i === 2 ? 8.5 : size);
         }
         y -= lh;
       }
-      y -= lh * 0.35;
+      y -= lh * 0.25;
     }
     frame(segTop, y); page.drawLine({ start: { x: M, y }, end: { x: PW - M, y }, thickness: 0.6 });
     return await pdf.save();
@@ -758,7 +852,12 @@
     const heads = [], foots = [];
     let page, y, no = 0;
     const deco = () => {
-      for (const [list, yy] of [[heads, PH - pg.header / 20 - 10], [foots, pg.footer / 20]]) list.forEach((g, k) => { const ls = paraLines(g.newRuns, g.b || g.a, g.b ? dB : dA, font, 9, width); ls.forEach((l, j) => drawLine(page, PDFLib, font, l, ML + jcOff(l, width, font, 9), yy - (k + j) * 13, 9)); });
+      // ヘッダーは上から、フッターは下の位置から、元の字の大きさと行の間で
+      const hfLines = (list) => list.flatMap((g) => { const blk = g.b || g.a, doc = g.b ? dB : dA, f = paraForm(blk, doc), sz = f.sz || 9, lh = W.lineH(f, f.maxSz || sz); return paraLines(g.newRuns, blk, doc, font, sz, width).map((l) => ({ l, sz, lh })); });
+      let yh = PH - pg.header / 20;
+      for (const { l, sz, lh } of hfLines(heads)) { drawLine(page, PDFLib, font, l, ML + jcOff(l, width, font, sz), baseY(yh, lh, sz), sz); yh -= lh; }
+      const fl = hfLines(foots); let yf = pg.footer / 20 + fl.reduce((n, x) => n + x.lh, 0);
+      for (const { l, sz, lh } of fl) { drawLine(page, PDFLib, font, l, ML + jcOff(l, width, font, sz), baseY(yf, lh, sz), sz); yf -= lh; }
       if (dB.hasPageNo) { const s = String(no); const w = font.widthOfTextAtSize(s, 9); page.drawText(s, { x: (PW - w) / 2, y: Math.max(12, pg.footer / 20 - 14), size: 9, font }); }
     };
     const newPage = () => { page = pdf.addPage([PW, PH]); no++; y = PH - MT; deco(); };
@@ -789,13 +888,17 @@
     const need = (h) => { if (y - h < MB) newPage(); };
     for (const g of body) {
       if (g.t === 'table') {
-        for (const cs of W.cellRows(g.rows, 'm')) {
+        for (const e of g.rows) for (const cs of (e.mkRows || [e.newCells])) {
+          // 表の中の字：その行の最初のセルの段落の大きさと行の間
+          const rb = e.b || e.a, cp = rb && rb._x && rb._x.cells && rb._x.cells[0] && rb._x.cells[0].paras[0];
+          const f = paraFormEl(cp ? cp.el : null, e.b ? dB : dA), sz = f.sz || 10.5, lh = W.lineH(f, f.maxSz || sz);
           const n = Math.max(1, cs.length), w1 = width / n;
-          const per = cs.map((c) => layoutRuns(c, font, 10, w1 - 6, 0)), h = Math.max(1, ...per.map((l) => l.length)), lh = 15;
-          need(h * lh + 4);
+          const per = cs.map((c) => layoutRuns(c, font, sz, w1 - 8, 0)), h = Math.max(1, ...per.map((l) => l.length));
+          // 行がページの残りに入らないときは次のページへ（1ページより高い行は、そのまま続けて描く）
+          if (h * lh + 3 <= PH - MT - MB) need(h * lh + 3);
           const yt = y;
-          per.forEach((ls, j) => ls.forEach((l, k) => drawLine(page, PDFLib, font, l, ML + j * w1 + 3, yt - 12 - k * lh, 10)));
-          const yb = yt - h * lh - 4;
+          per.forEach((ls, j) => ls.forEach((l, k) => drawLine(page, PDFLib, font, l, ML + j * w1 + 4, baseY(yt - 1.5 - k * lh, lh, sz), sz)));
+          const yb = yt - h * lh - 3;
           for (let j = 0; j <= n; j++) page.drawLine({ start: { x: ML + j * w1, y: yt }, end: { x: ML + j * w1, y: yb }, thickness: 0.5 });
           page.drawLine({ start: { x: ML, y: yt }, end: { x: ML + width, y: yt }, thickness: 0.5 });
           page.drawLine({ start: { x: ML, y: yb }, end: { x: ML + width, y: yb }, thickness: 0.5 });
@@ -803,7 +906,8 @@
         }
         y -= 6; continue;
       }
-      const blk = g.b || g.a, doc = g.b ? dB : dA, f = paraForm(blk, doc), size = f.sz || dB.defSz || 10.5, lh = size * 1.6;
+      const blk = g.b || g.a, doc = g.b ? dB : dA, f = paraForm(blk, doc), size = f.sz || dB.defSz || 10.5, lh = W.lineH(f, f.maxSz || size), gap = W.paraGap(f, size);
+      if (y < PH - MT - 0.5) y -= gap.before;   // ページの頭では前の空きを入れない
       // 図のある段落は、文字と図を順に並べる（消した図は［図］の取り消し線の文字のまま）
       const parts = []; let cur = [];
       for (const r of (g.newRuns.length ? (g.b ? W.withNo(g.newRuns, g.b, dB) : g.newRuns) : plain(' '))) {
@@ -822,8 +926,9 @@
           y -= h + 6; continue;
         }
         const ls = paraLines(pt.img ? [{ s: pt.img, k: pt.k }] : pt, blk, doc, font, size, width);
-        for (const l of ls) { need(lh); drawLine(page, PDFLib, font, l, ML + jcOff(l, width, font, size), y - size, size); y -= lh; }
+        for (const l of ls) { need(lh); drawLine(page, PDFLib, font, l, ML + jcOff(l, width, font, size), baseY(y, lh, size), size); y -= lh; }
       }
+      y -= gap.after;
     }
     if (notes && notes.length) {
       need(30); y -= 10;
