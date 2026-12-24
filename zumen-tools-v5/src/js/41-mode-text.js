@@ -23,9 +23,14 @@
   const view = {
     render(res, P) {
       const body = P.el('body');
-      const isPdf = P.cfg.mode === 'pdftext';
+      const isPdf = P.cfg.mode === 'pdftext', isWord = P.cfg.mode === 'word';
+      if (isWord) { P.wv = P.wv || 'para'; P.kiji = P.kiji || {}; P.wo = null; }
       body.innerHTML = `
-        <div class="toolbar">
+        ${isWord ? `<div class="wo-bar">
+          <div class="seg" role="group" aria-label="結果の見せ方">${[['para', '段落の比較'], ['kt', '現改比較表'], ['mk', '見え消し']].map(([v, l]) => `<button type="button" data-wv="${v}" aria-pressed="${P.wv === v}">${l}</button>`).join('')}</div>
+          <span class="wo-tools" data-el="wotools"></span>
+        </div>` : ''}
+        <div class="toolbar" data-el="ptool">
           <label class="chk"><input type="checkbox" data-v="only" checked> 変更のある所だけ表示（前後1段落つき）</label>
           <span class="legend"><del>消えた文字</del><ins>増えた文字</ins></span>
           ${isPdf ? '<label class="chk"><input type="checkbox" data-v="origin" checked> 原本のページも並べて表示</label>' : ''}
@@ -48,6 +53,7 @@
       body.querySelector('[data-v="prev"]').onclick = () => ui.step(P, -1);
       body.querySelector('[data-v="next"]').onclick = () => ui.step(P, 1);
       if (isPdf) body.querySelector('[data-v="origin"]').onchange = (e) => { P.el('origin').classList.toggle('on', e.target.checked && !!P.sel); if (P.sel) showOrigin(P.sel, P); };
+      if (isWord) body.querySelectorAll('[data-wv]').forEach((b) => b.onclick = () => { P.wv = b.dataset.wv; body.querySelectorAll('[data-wv]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.wv === P.wv))); drawTable(res, P); if (P.sel) view.focus(P.sel, P); });
       drawTable(res, P);
       drawTools(res, P); drawList(res, P);
       ui.updateProgress(P); ui.renderSel(P);
@@ -55,6 +61,11 @@
     // 前の変更・次の変更（N・P キー）は、一覧に見えている順に動く
     order(P) { return listGroups(P.res, P).flatMap((g) => g.items); },
     focus(it, P) {
+      if (P.cfg.mode === 'word' && P.wv !== 'para') { // 版5.40：現改比較表・見え消しでは、その変更の所へ動く
+        const box = P.el('tdiff'); box.querySelectorAll('.cur').forEach((x) => x.classList.remove('cur'));
+        const el = box.querySelector(`[data-item="${it.no}"]`); if (el) { el.classList.add('cur'); scrollInto(box, el); }
+        return;
+      }
       const tr = P.el('tdiff').querySelector(`tr[data-item="${it.no}"]`);
       if (!tr) { // 畳んだ所にある → 開く
         P.expanded.add(it.row); drawTable(P.res, P);
@@ -118,7 +129,47 @@
     const lc = blk.page ? `p.${blk.page}` : blk.loc;
     return `<span class="lc">${esc(lc)}${blk.section && blk.kind !== 'h' && !blk.page ? '・' + esc(Z.clip(blk.section, 24)) : ''}</span>`;
   }
+  // ---------- 版5.40：現改比較表と見え消し（Wordだけ。比べた結果は同じで、見せ方だけが違う） ----------
+  const WO = () => Z.wordOut;
+  function drawWord(res, P) {
+    const W = WO(), A = P.models.a.blocks, B = P.models.b.blocks, opt = P.lastOpt || {};
+    if (!P.wo) P.wo = { E: W.entries(res, A, B, opt) };
+    const box = P.el('tdiff'), tools = P.el('wotools'), ptool = P.el('ptool');
+    if (ptool) { ptool.hidden = false; ptool.classList.add('wo-on'); }
+    const base = Z.baseName(P.files.b.name);
+    if (P.woTitle == null) P.woTitle = `【${base}】　現改比較表`;
+    const kt = P.wv === 'kt';
+    const G2 = kt ? W.group(P.woFull ? P.wo.E : W.fold(P.wo.E)) : null;
+    tools.innerHTML = (kt ? `<label class="wo-title">表題 <input type="text" data-wo="title" value="${esc(P.woTitle)}"></label><label class="chk"><input type="checkbox" data-wo="full" ${P.woFull ? 'checked' : ''}> 変わらない条も全文で出す</label>` : '<span class="wo-note">改正後の文書に、消した文字（橙の取り消し線）と足した文字（赤）を書き込んだ形です</span>')
+      + `<span class="sp"></span><button class="ghost" data-wo="docx">Wordで保存（.docx）</button><button class="ghost" data-wo="pdf">PDFで保存</button>`;
+    box.classList.add('wo');
+    box.innerHTML = kt ? W.kaiseiHtml(G2, P) : W.miekeshiHtml(P.wo.E, P);
+    const legend = `<div class="wo-legend"><span class="wo-ins">足した文字</span><span class="wo-del">消した文字</span>${kt ? '<span>記事の欄はここに書けます（保存したWord・PDFにも入ります）</span>' : ''}</div>`;
+    box.insertAdjacentHTML('afterbegin', legend);
+    tools.querySelector('[data-wo="title"]') && (tools.querySelector('[data-wo="title"]').oninput = (e) => { P.woTitle = e.target.value; });
+    tools.querySelector('[data-wo="full"]') && (tools.querySelector('[data-wo="full"]').onchange = (e) => { P.woFull = e.target.checked; drawWord(res, P); });
+    box.querySelectorAll('[data-kj]').forEach((td) => td.oninput = () => { P.kiji[td.dataset.kj] = td.innerText.replace(/\n$/, ''); });
+    box.querySelectorAll('[data-item]').forEach((el) => el.onclick = (ev) => { if (ev.target.closest('[data-kj]')) return; const it = res.items.find((x) => String(x.no) === el.dataset.item); if (it) ui.select(P, it, 'table'); });
+    const name = (what, ext) => `${what}_${Z.baseName(P.files.a.name)}_vs_${base}.${ext}`;
+    const busy = async (btn, f) => { const t = btn.textContent; btn.disabled = true; btn.textContent = 'つくっています…'; try { await f(); } catch (e) { P.showErr ? P.showErr(e.user ? e.message : `保存できませんでした（${e.message}）`) : alert(e.message); } finally { btn.disabled = false; btn.textContent = t; } };
+    tools.querySelector('[data-wo="docx"]').onclick = (e) => busy(e.target, async () => {
+      if (kt) ui.download(new Blob([W.kaiseiDocx(G2, P, P.woTitle)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), name('現改比較表', 'docx'));
+      else { const r = W.miekeshiDocx(res, P.models.a, P.models.b, opt); P.woNotes = r.notes; showNotes(P); ui.download(new Blob([r.bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), name('見え消し', 'docx')); }
+    });
+    tools.querySelector('[data-wo="pdf"]').onclick = (e) => busy(e.target, async () => {
+      if (kt) ui.download(new Blob([await W.kaiseiPdf(G2, P, P.woTitle)], { type: 'application/pdf' }), name('現改比較表', 'pdf'));
+      else { if (!P.woNotes) P.woNotes = W.miekeshiDocx(res, P.models.a, P.models.b, opt).notes; showNotes(P); ui.download(new Blob([await W.miekeshiPdf(P.wo.E, P, P.woNotes)], { type: 'application/pdf' }), name('見え消し', 'pdf')); }
+    });
+    if (!kt && !P.woNotes) { try { P.woNotes = W.miekeshiDocx(res, P.models.a, P.models.b, opt).notes; } catch (e) { P.woNotes = []; } }
+    showNotes(P);
+  }
+  function showNotes(P) {
+    const box = P.el('tdiff'); const old = box.querySelector('.wo-notes'); if (old) old.remove();
+    if (P.wv !== 'mk' || !P.woNotes || !P.woNotes.length) return;
+    box.insertAdjacentHTML('afterbegin', `<div class="wo-notes"><b>見え消しについてのお知らせが ${P.woNotes.length} 件あります。</b>保存したWord・PDFの最後にも同じことを書きます。<ul>${P.woNotes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>`);
+  }
   function drawTable(res, P) {
+    if (P.cfg.mode === 'word') { const box = P.el('tdiff'); if (P.wv && P.wv !== 'para') return drawWord(res, P); box.classList.remove('wo'); const pt = P.el('ptool'); if (pt) { pt.hidden = false; pt.classList.remove('wo-on'); } const t = P.el('wotools'); if (t) t.innerHTML = ''; }
     const A = P.models.a.blocks, B = P.models.b.blocks;
     const only = P.q('[data-v="only"]').checked && !P.expanded.has('all');
     const rows = res.rows, n = rows.length;
@@ -245,9 +296,9 @@
     async load(file, u8) {
       const d = Z.parseDocx(u8);
       if (!d.blocks.length) throw Z.userError(`「${file.name}」には文字が見つかりませんでした。`);
-      return { ...d, infoText: `段落 ${d.info.paragraphs} ・表 ${d.info.tables} ・画像 ${d.info.images}${d.info.tracked ? '・変更履歴あり（反映後の文章で比べます）' : ''}` };
+      return { ...d, u8, docInfo: Z.wordOut ? Z.wordOut.docInfo(d) : null, infoText: `段落 ${d.info.paragraphs} ・表 ${d.info.tables} ・画像 ${d.info.images}${d.info.tracked ? '・変更履歴あり（反映後の文章で比べます）' : ''}` };
     },
-    async compare(a, b, o) { return Z.annotate(Z.compareBlocks(a.blocks, b.blocks, o), a.blocks, b.blocks, 'word'); },
+    async compare(a, b, o, P) { if (P) { P.lastOpt = { ...o }; P.wo = null; P.woNotes = null; P.kiji = {}; } return Z.annotate(Z.compareBlocks(a.blocks, b.blocks, o), a.blocks, b.blocks, 'word'); },
     stats, view,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

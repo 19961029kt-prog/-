@@ -241,3 +241,40 @@
 .thumb .wire .nodraw, .sitem .wire .nodraw { min-height: 0; padding: 0; }
 /* 版5.19：レイアウト・マスターの図形（スライドの図形の下。押せない） */
 .wire .sh.deco { pointer-events: none; }
+
+/* 版5.40：Wordの現改比較表と見え消し（字は明朝、足した文字は赤、消した文字は橙の取り消し線。見本の現改比較表にそろえる） */
+.wo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 12px; }
+.wo-bar .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.wo-bar .seg button { font: inherit; font-size: 14px; border: 0; background: var(--surface); color: var(--text); opacity: .72; padding: 6px 14px; cursor: pointer; }
+.wo-bar .seg button + button { border-left: 1px solid var(--border); }
+.wo-bar .seg button[aria-pressed="true"] { background: var(--text); color: var(--surface); opacity: 1; font-weight: 700; }
+.wo-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex: 1 1 420px; font-size: 14px; }
+.wo-tools .sp { flex: 1; }
+.wo-title input { font: inherit; font-size: 14px; width: min(26em, 60vw); padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+.wo-note { font-size: 12px; opacity: .72; }
+.tdiff.wo { background: #fff; color: #111; font-family: "游明朝", "Yu Mincho", "ＭＳ 明朝", "MS Mincho", "IPAex明朝", serif; }
+.tdiff.wo .wo-no { color: inherit; }
+.wo-ins { color: #e00000; }
+.wo-del { color: #d98a00; text-decoration: line-through; text-decoration-thickness: 1px; }
+.wo-legend { position: sticky; top: 0; z-index: 3; display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; padding: 6px 12px; background: #fff; border-bottom: 1px solid #ddd; font-family: system-ui, sans-serif; }
+.wo-legend span:not([class]) { opacity: .6; }
+.wo-notes { margin: 8px 12px; padding: 8px 12px; border: 1px solid #e8c39a; background: #fff7ec; border-radius: 6px; font-size: 13px; font-family: system-ui, sans-serif; }
+.wo-notes ul { margin: 4px 0 0 18px; padding: 0; }
+.wo-kt { table-layout: fixed; width: 100%; border-collapse: collapse; font-size: 14px; }
+.wo-kt thead th { position: sticky; top: 29px; background: #fff; border: 1px solid #333; font-weight: 400; letter-spacing: .5em; padding: 4px; color: #111; }
+.wo-kt td { border-left: 1px solid #333; border-right: 1px solid #333; vertical-align: top; padding: 2px 8px; white-space: pre-wrap; word-break: break-all; line-height: 1.6; }
+.wo-kt tbody tr:last-child td { border-bottom: 1px solid #333; }
+.wo-kt td p { margin: 0; }
+.wo-kt td.kj { font-size: 12px; outline: none; }
+.wo-kt td.kj:focus { background: #fffbe6; }
+.wo-kt tr.omit td { color: #444; }
+.wo-kt tr.cur td, .wo-mk .cur { background: #fff3c4; }
+.wo-kt tr[data-item] { cursor: pointer; }
+.wo-where { display: block; font-size: 12px; opacity: .55; font-family: system-ui, sans-serif; }
+.wo-in { border-collapse: collapse; width: 100%; margin: 2px 0 6px; font-size: 13px; }
+.wo-in td { border: 1px solid #555; padding: 1px 6px; vertical-align: top; }
+.wo-mk { max-width: 760px; margin: 0 auto; padding: 32px 40px 48px; font-size: 15px; line-height: 1.75; }
+.wo-mk p { margin: 0; white-space: pre-wrap; word-break: break-all; }
+.wo-mk p[data-item] { cursor: pointer; }
+.toolbar.wo-on > .chk, .toolbar.wo-on > .legend { display: none; }
+@media (max-width: 600px) { .wo-mk { padding: 16px 12px; font-size: 14px; } .wo-kt { font-size: 12px; } .wo-kt thead th { letter-spacing: 0; padding: 3px 2px; } .wo-kt td { padding: 2px 4px; } }

@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '5.37', DATE = '2026-12-23';
+const VERSION = '5.40', DATE = '2026-12-24';
 // DWG=acadrust：DWG を読む試作版（acadrust、MPL-2.0。tools/dwg-wasm-rs を先に cargo build）
 // DWG=libredwg：比べるための対照の試作版（LibreDWG を WebAssembly にした @mlightcad/libredwg-web、GPL-3.0）。どちらも本体とは別のファイル
 const DWG = process.env.DWG === '1' ? 'libredwg' : (process.env.DWG || '');
@@ -40,10 +40,13 @@ for (const bad of ['PDFJS', 'vendor/']) if (main44.includes(bad)) throw new Erro
 // ---------- 同梱する部品 ----------
 const pdfjs = nm('pdfjs-dist');
 const pack = (dir, re, strip) => { const o = {}; for (const f of readdirSync(dir).sort()) if (re.test(f)) o[strip ? f.replace(re, '') : f] = readFileSync(join(dir, f)).toString('base64'); return o; };
+// 版5.40：PDFの日本語の字。IPAex明朝（ipaexm.ttf、IPAフォントライセンスv1.0）を、名前も中身も変えずに入れる（運ぶ間だけ deflate で縮め、使うときに元に戻す）。許諾書も一緒に入れる
+const { deflateSync } = await import('fflate');
+const ipaexB64 = Buffer.from(deflateSync(readFileSync(join(root, 'vendor', 'ipaexfont', 'ipaexm.ttf')), { level: 9 })).toString('base64');
 const cmaps = pack(join(pdfjs, 'cmaps'), /\.bcmap$/, true);
 const fonts = pack(join(pdfjs, 'standard_fonts'), /\.(pfb|ttf)$/, false);
 
-const JS = ['00-core', '10-diff', '21-docx', '22-xlsx', '23-pptx', '24-pdftext', '25-pdfvisual', '30-compare', '31-annotate', '40-ui', '41-mode-text', '42-mode-slides', '43-mode-excel', '50-shell']
+const JS = ['00-core', '10-diff', '21-docx', '22-xlsx', '23-pptx', '24-pdftext', '25-pdfvisual', '30-compare', '31-annotate', '40-ui', '41-mode-text', '42-mode-slides', '43-mode-excel', '44-word-out', '50-shell']
   .map((f) => `// ===== ${f}.js =====\n` + rd(join(root, 'src', 'js', f + '.js'))).join('\n');
 const appCss = rd(join(root, 'src', 'css', 'app.css'));
 const boot = rd(join(root, 'src', 'boot.js'));
@@ -106,6 +109,9 @@ ${views}
 <script type="application/json" id="cmapData">${JSON.stringify(cmaps)}</script>
 <script type="application/json" id="fontData">${JSON.stringify(fonts)}</script>
 <script type="text/plain" id="pdfLibSrc">${safe(rd(nm('pdf-lib/dist/pdf-lib.min.js')))}</script>
+<script type="text/plain" id="fontkitSrc">${safe(rd(nm('@pdf-lib/fontkit/dist/fontkit.umd.min.js')))}</script>
+<script type="text/plain" id="ipaexmFont">${ipaexB64}</script>
+<script type="text/plain" id="ipaexmLicense">${safe(rd(join(root, 'vendor', 'ipaexfont', 'IPA_Font_License_and_copyright.txt')))}</script>
 <script>${safe(rd(nm('fflate/umd/index.js')))}</script>
 <script>${safe(boot)}</script>
 <script id="workerSrc" type="text/plain">${workerSrc}</script>
